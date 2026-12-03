@@ -13,6 +13,7 @@ import 'lifecycle.dart';
 import 'message_list.dart';
 import 'retry_client.dart';
 import 'session_store.dart';
+import 'session_store_factory.dart';
 import 'settings_page.dart';
 import 'sse_client.dart';
 
@@ -122,7 +123,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Future<void> _initStore() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _store = SharedPrefsSessionStore(prefs);
+      // 移动端 / 桌面端用 SQLite（首次自动迁移旧数据），Web 仍用 SharedPreferences。
+      _store = await createSessionStore(prefs);
 
       // 加载 App 内配置的 API（编译期 dart-define 作为默认值回退）
       _apiConfigStore = ApiConfigStore(prefs);

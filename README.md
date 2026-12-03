@@ -18,7 +18,7 @@
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：切后台把流式快照（partial / 重试次数）落盘，回前台自动用 partial 重新发起续传；进程被杀后冷启动会询问是否从快照继续
-- ✅ **会话持久化（D8）**：`shared_preferences` 落盘，**杀进程重启后历史仍在**；存储层抽象可替换；损坏数据容错
+- ✅ **会话持久化（D8）**：移动端 / 桌面端用 SQLite（`sqflite`）落盘，**杀进程重启后历史仍在**；Web 回退 SharedPreferences；存储层抽象可替换，首次启动自动迁移旧数据
 - ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
 - ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；自动滚动到底部
@@ -85,6 +85,7 @@ flutter run \
 | SSE 解析 | `dart:io HttpClient` + `utf8.decoder` 手动分帧 |
 | 流式渲染 | `StreamController` + `StreamBuilder` |
 | Markdown | `flutter_markdown`，代码块 / 回复一键复制 |
+| 持久化 | `sqflite` SQLite（会话 / 草稿），`shared_preferences`（API 配置 + Web 回退） |
 | 平台 | iOS 模拟器为主，Android 双端验证（D10）；Web 构建通过但固定 Mock |
 
 ## 项目结构
@@ -96,7 +97,9 @@ lib/
 ├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
 ├── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
 ├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
-├── session_store.dart # D8：会话持久化抽象 + SharedPrefs 实现
+├── session_store.dart # D8：会话 / 草稿存储抽象与数据模型
+├── sqlite_session_store.dart # SQLite 实现（移动端 / 桌面端）
+├── session_store_factory.dart # 按平台选择 SQLite / SharedPreferences
 ├── api_config.dart    # 真实 API 配置 + shared_preferences 持久化
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
 ├── failure_view.dart  # D9：错误态 UI 组件
@@ -109,7 +112,8 @@ test/
 ├── sse_client_test.dart  # 14 个 SSE 解析/结束帧/超时测试
 ├── retry_client_test.dart # 10 个重试测试（退避/续传/耗尽/错误分类）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
-├── session_store_test.dart # 11 个持久化测试（会话 + 流式快照跨重启）
+├── session_store_test.dart # 11 个 SharedPrefs 持久化测试（含 Web 回退）
+├── sqlite_session_store_test.dart # 4 个 SQLite 存储测试
 ├── error_boundary_test.dart # 10 个错误分类测试
 ├── failure_view_test.dart  # 4 个错误态 UI 测试
 ├── message_list_test.dart  # 5 个长列表懒加载测试
@@ -127,12 +131,13 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 94 个通过）
+flutter test                            # 全部测试（当前 98 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
 flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
-flutter test test/session_store_test.dart # 仅会话持久化测试
+flutter test test/session_store_test.dart # 仅 SharedPrefs 持久化测试
+flutter test test/sqlite_session_store_test.dart # 仅 SQLite 存储测试
 flutter test test/error_boundary_test.dart # 仅错误分类测试
 flutter test test/api_config_test.dart  # 仅 API 配置测试
 ```
