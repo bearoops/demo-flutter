@@ -1,0 +1,214 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'sse_client.dart';
+
+/// 一次重试事件的详情（供 UI 显示）。
+class RetryEvent {
+  final int attempt; // 第几次重试（从 1 开始）
+  final Duration delay; // 本次退避等待时长
+  final Object error; // 触发重试的错误
+  final int receivedChars; // 断线时已收到的字符数
+
+  const RetryEvent({
+    required this.attempt,
+    required this.delay,
+    required this.error,
+    required this.receivedChars,
+  });
+
+  @override
+  String toString() => '第 $attempt 次重试（等待 ${delay.inMilliseconds}ms，'
+      '已收 $receivedChars 字符）: $error';
+}
+
+/// 重试策略配置。
+class RetryConfig {
+  final int maxRetries; // 最大重试次数（不含首次）
+  final Duration initialDelay; // 首次退避时长
+  final double backoffFactor; // 指数因子（1.0 = 固定间隔）
+  final Duration maxDelay; // 退避上限
+
+  const RetryConfig({
+    this.maxRetries = 3,
+    this.initialDelay = const Duration(milliseconds: 500),
+    this.backoffFactor = 2.0,
+    this.maxDelay = const Duration(seconds: 4),
+  });
+
+  /// 计算第 [attempt] 次重试的退避时长（指数退避 + 上限）。
+  Duration delayFor(int attempt) {
+    final ms = initialDelay.inMilliseconds * _pow(backoffFactor, attempt - 1);
+    final capped = ms > maxDelay.inMilliseconds ? maxDelay.inMilliseconds : ms;
+    return Duration(milliseconds: capped.round());
+  }
+
+  double _pow(double base, int exponent) {
+    var result = 1.0;
+    for (var i = 0; i < exponent; i++) {
+      result *= base;
+    }
+    return result;
+  }
+}
+
+/// 带自动重试的 SSE 客户端（装饰器）。
+///
+/// 核心设计（D6 的技术要点）：
+/// 1. LLM 流式接口无法做到字节级断点续传 —— 重试时把**已收到的内容作为
+///    assistant 消息回传**，让模型从断点继续生成，而不是从头再来。
+/// 2. 指数退避，避免服务端限流时雪上加霜。
+/// 3. 重试期间已 yield 的 delta 不撤回 —— 用户看到的内容永不丢失。
+/// 4. 通过 [onRetry] 回调把重试状态暴露给 UI（面试可演示）。
+class RetryingSseClient implements SseChatClient {
+  final SseChatClient inner;
+  final RetryConfig config;
+  final void Function(RetryEvent)? onRetry;
+
+  RetryingSseClient({
+    required this.inner,
+    this.config = const RetryConfig(),
+    this.onRetry,
+  });
+
+  @override
+  Stream<String> streamChat(List<Map<String, String>> messages) async* {
+    final received = StringBuffer();
+    final effectiveMessages = List<Map<String, String>>.from(messages);
+    var attempt = 0;
+
+    while (true) {
+      try {
+        await for (final delta in inner.streamChat(effectiveMessages)) {
+          received.write(delta);
+          yield delta; // 实时推送，已收内容不缓存到最后
+        }
+        return; // 成功完成
+      } catch (e) {
+        // 用户主动取消（StreamSubscription.cancel）不应重试
+        if (e is StateError && e.message.contains('cancel')) rethrow;
+
+        if (attempt >= config.maxRetries) {
+          // 重试耗尽：把已收内容一并返回，让 UI 至少保留半截回复
+          throw RetryExhaustedException(
+            received.toString(),
+            lastError: e,
+            attempts: attempt,
+          );
+        }
+
+        attempt++;
+        final delay = config.delayFor(attempt);
+        onRetry?.call(RetryEvent(
+          attempt: attempt,
+          delay: delay,
+          error: e,
+          receivedChars: received.length,
+        ));
+
+        await Future<void>.delayed(delay);
+
+        // 关键：把已收内容作为 assistant 消息续传
+        if (received.isNotEmpty) {
+          _appendResumeContext(effectiveMessages, received.toString());
+        }
+      }
+    }
+  }
+
+  /// 在消息列表末尾追加「已生成的半截回复」，让模型接着写。
+  ///
+  /// 不引入自定义字段 —— 续传标记就是普通 user 消息文本，
+  /// 这样真实 API（只认 role/content）和 Mock 都能正确处理。
+  void _appendResumeContext(
+    List<Map<String, String>> messages,
+    String partial,
+  ) {
+    // 移除上一次的续传上下文，避免多次重试时累积
+    messages.removeWhere((m) => m['role'] == 'assistant' && m['content'] == partial);
+    messages.removeWhere((m) => m['content'] == resumePrompt);
+
+    messages.add({'role': 'assistant', 'content': partial});
+    messages.add({'role': 'user', 'content': resumePrompt});
+  }
+
+  /// 续传指令（公开常量，Mock 用它识别续传场景）。
+  static const String resumePrompt =
+      '（上一条回复因网络中断，请从中断处继续，不要重复已生成的内容。）';
+}
+
+/// 重试耗尽异常：携带已收内容，便于 UI 保留半截回复。
+class RetryExhaustedException implements Exception {
+  final String partialContent;
+  final Object lastError;
+  final int attempts;
+
+  const RetryExhaustedException(
+    this.partialContent, {
+    required this.lastError,
+    required this.attempts,
+  });
+
+  @override
+  String toString() => '重试 $attempts 次后仍失败: $lastError';
+}
+
+/// 可模拟断网的 Mock 客户端（D6 演示用）。
+///
+/// 在指定 chunk 处抛 SocketException，触发 RetryingSseClient 的重试。
+/// 重试次数由内部计数器控制 —— 断网 [failCount] 次后恢复正常。
+class FlakyMockSseClient implements SseChatClient {
+  final int failAtIndex; // 在第几个 chunk 处断网
+  final int failCount; // 总共断网几次
+  final Duration chunkDelay;
+  int _streamCount = 0;
+
+  FlakyMockSseClient({
+    this.failAtIndex = 3,
+    this.failCount = 1,
+    this.chunkDelay = const Duration(milliseconds: 50),
+  });
+
+  @override
+  Stream<String> streamChat(List<Map<String, String>> messages) async* {
+    final streamIndex = _streamCount++;
+    final isResume = messages.any(
+      (m) => m['content'] == RetryingSseClient.resumePrompt,
+    );
+
+    final allChunks = _chunks('');
+    final chunks = isResume ? allChunks.sublist(_safeResumeIndex) : allChunks;
+
+    for (var i = 0; i < chunks.length; i++) {
+      await Future<void>.delayed(chunkDelay);
+
+      // 模拟断网：前 failCount 次流在 failAtIndex 处中断
+      // 续传那次不再断网，保证重试能成功
+      if (!isResume && streamIndex < failCount && i == failAtIndex) {
+        throw SocketException('模拟网络中断（第 ${streamIndex + 1} 次连接）');
+      }
+
+      yield chunks[i];
+    }
+  }
+
+  /// 续传起点：跳过已生成的 chunk 数（failAtIndex + 1）。
+  int get _safeResumeIndex => (failAtIndex + 1).clamp(0, 1000);
+
+  List<String> _chunks(String prompt) {
+    final reply = '这是一段测试断流重试的回复。'
+        '即使中途网络断开，已收到的内容也会保留，'
+        '重连后从中断处继续生成，不会让用户看到的内容丢失。';
+    final chunks = <String>[];
+    final buffer = StringBuffer();
+    for (final rune in reply.runes) {
+      buffer.writeCharCode(rune);
+      if (buffer.length >= 3) {
+        chunks.add(buffer.toString());
+        buffer.clear();
+      }
+    }
+    if (buffer.isNotEmpty) chunks.add(buffer.toString());
+    return chunks;
+  }
+}

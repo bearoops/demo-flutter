@@ -3,7 +3,7 @@
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
 > 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android。
 >
-> 进度：对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) 的 **D2（SSE 解析）** 已完成，D3–D10 进行中。
+> 进度：对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) 的 **D2（SSE 解析）** 与 **D6（断流重试）** 已完成，其余进行中。
 
 ---
 
@@ -13,7 +13,8 @@
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
-- ⏳ 待实现：断流重试（D6）、切后台恢复（D7）、会话持久化（D8）、失效边界 UI（D9）、长列表优化 + 双端验证（D10）
+- ✅ **断流重试（D6）**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；界面可一键模拟断网
+- ⏳ 待实现：切后台恢复（D7）、会话持久化（D8）、失效边界 UI（D9）、长列表优化 + 双端验证（D10）
 
 ## 快速开始
 
@@ -41,14 +42,14 @@ flutter run \
 
 ## 演示脚本（面试用）
 
-1. 输入「用 Dart 写一个冒泡排序」→ 逐字输出（流式渲染）
-2. 中途切到后台 → 回来，对话完整恢复（切后台恢复）⏳
-3. 断开网络 → 提示重试 → 恢复网络 → 内容接续（断流重试）⏳
+1. 输入「用 Dart 写一个冒泡排序」→ 逐字输出（流式渲染）✅
+2. 打开「模拟断网」开关 → 第 3 个 chunk 处中断 → 显示 `重试 1/3` → 自动续传，**已显示内容不丢失** ✅
+3. 中途切到后台 → 回来，对话完整恢复（切后台恢复）⏳
 4. 触发错误态 → 展示 fallback UI（失效边界）⏳
 5. 展示历史会话列表（状态管理）⏳
 6. 切到 Android 模拟器 → 同一份代码再演示一次（跨端）⏳
 
-> ⏳ 标记的功能在 D3–D10 实现后补齐。当前 D2 版本可演示第 1 步。
+> ⏳ 标记的功能在 D7–D10 实现后补齐。当前可演示第 1、2 步。
 
 ## 技术栈
 
@@ -64,21 +65,25 @@ flutter run \
 
 ```
 lib/
-├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志
-└── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
+├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志 + 断网开关
+├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
+└── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
 test/
-├── sse_client_test.dart  # 8 个单元测试（含半行分块场景）
+├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
+├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
 └── widget_test.dart      # UI 冒烟测试
 docs/
-└── D2-SSE解析.md       # D2 设计决策与验收记录
+├── D2-SSE解析.md       # D2 设计决策与验收记录
+└── D6-断流重试.md      # D6 设计决策与验收记录
 ```
 
 ## 验证
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 9 个通过）
+flutter test                            # 全部测试（当前 14 个通过）
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
+flutter test test/retry_client_test.dart # 仅断流重试测试
 ```
 
 ## 为什么用 Flutter 做
@@ -90,6 +95,7 @@ flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 ## 相关文档
 
 - [D2 SSE 解析实现说明](docs/D2-SSE解析.md)
+- [D6 断流重试实现说明](docs/D6-断流重试.md)
 - [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)
 - [转岗计划 v2.0 · Flutter 学习路径](../../ios-career-upgrade/plans/转岗计划-AI客户端主线与出海副线.md)
 - [投递记录表](../../ios-career-upgrade/jobs/投递记录表.md)

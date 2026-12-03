@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'retry_client.dart';
 import 'sse_client.dart';
 
 void main() {
@@ -40,6 +41,8 @@ class _ChatPageState extends State<ChatPage> {
   StreamSubscription<String>? _subscription;
   bool _isStreaming = false;
   bool _useMock = true; // 默认 Mock，无需 API Key 即可验证
+  bool _simulateDrop = false; // D6：是否模拟断网
+  String? _retryStatus; // D6：当前重试状态（显示给用户看）
 
   // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
@@ -48,6 +51,10 @@ class _ChatPageState extends State<ChatPage> {
   static const String _baseUrl = String.fromEnvironment('LLM_BASE_URL');
   static const String _apiKey = String.fromEnvironment('LLM_API_KEY');
   static const String _model = String.fromEnvironment('LLM_MODEL', defaultValue: 'glm-4-flash');
+  static const RetryConfig _retryConfig = RetryConfig(
+    maxRetries: 3,
+    initialDelay: Duration(milliseconds: 400),
+  );
 
   @override
   void dispose() {
@@ -66,13 +73,26 @@ class _ChatPageState extends State<ChatPage> {
 
     _output.clear();
     _log.clear();
+    _retryStatus = null;
     _controller.clear();
     setState(() => _isStreaming = true);
 
-    // 两种客户端都实现 streamChat，用隐式接口统一类型
-    final SseChatClient client = _useMock
-        ? MockSseClient()
+    // 基础客户端
+    final SseChatClient base = _useMock
+        ? (_simulateDrop
+            ? FlakyMockSseClient(failAtIndex: 3, failCount: 1)
+            : MockSseClient())
         : LlmSseClient(baseUrl: _baseUrl, apiKey: _apiKey, model: _model);
+
+    // D6：包一层重试客户端
+    final SseChatClient client = RetryingSseClient(
+      inner: base,
+      onRetry: (event) {
+        _appendLog('🔄 ${event.toString()}');
+        setState(() => _retryStatus = '重试 ${event.attempt}/${_retryConfig.maxRetries} · '
+            '已收 ${event.receivedChars} 字符');
+      },
+    );
 
     try {
       _subscription = client
@@ -89,12 +109,23 @@ class _ChatPageState extends State<ChatPage> {
               setState(() {});
             },
             onDone: () {
-              _appendLog('✅ 流结束，共 ${_output.length} 字符');
-              setState(() => _isStreaming = false);
+              _appendLog('✅ 流结束，共 ${_output.length} 字符（内容未丢失）');
+              setState(() {
+                _isStreaming = false;
+                _retryStatus = null;
+              });
             },
             onError: (Object error) {
-              _appendLog('❌ 错误: $error');
-              setState(() => _isStreaming = false);
+              if (error is RetryExhaustedException) {
+                // 重试耗尽：保留已收到的半截内容
+                _appendLog('❌ $error，已保留 ${error.partialContent.length} 字符');
+              } else {
+                _appendLog('❌ 错误: $error');
+              }
+              setState(() {
+                _isStreaming = false;
+                _retryStatus = null;
+              });
             },
           );
     } catch (e) {
@@ -141,11 +172,38 @@ class _ChatPageState extends State<ChatPage> {
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: Text(
-                  _useMock
-                      ? 'Mock 模式：本地逐字推送，无需 API Key'
-                      : '真实 API：${_baseUrl.isEmpty ? '未配置 LLM_BASE_URL' : _baseUrl}',
-                  style: Theme.of(context).textTheme.bodySmall,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _useMock
+                          ? 'Mock 模式：本地逐字推送，无需 API Key'
+                          : '真实 API：${_baseUrl.isEmpty ? '未配置 LLM_BASE_URL' : _baseUrl}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (_useMock)
+                      Row(
+                        children: [
+                          const Text('模拟断网（D6）',
+                              style: TextStyle(fontSize: 12)),
+                          Switch(
+                            value: _simulateDrop,
+                            onChanged: _isStreaming
+                                ? null
+                                : (v) => setState(() => _simulateDrop = v),
+                          ),
+                        ],
+                      ),
+                    if (_retryStatus != null)
+                      Text(
+                        _retryStatus!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
