@@ -120,6 +120,55 @@ void main() {
     });
   });
 
+
+  group('D7 流式快照落盘', () {
+    test('StoredDraft JSON 往返无损', () {
+      final draft = StoredDraft(
+        sessionId: 's1',
+        partialContent: '半截回复',
+        wasStreaming: true,
+        retryAttempt: 2,
+        savedAt: DateTime.parse('2026-12-03T10:00:00.000'),
+      );
+
+      final restored = StoredDraft.fromJson(
+        jsonDecode(jsonEncode(draft.toJson())) as Map<String, dynamic>,
+      );
+
+      expect(restored.sessionId, 's1');
+      expect(restored.partialContent, '半截回复');
+      expect(restored.wasStreaming, isTrue);
+      expect(restored.retryAttempt, 2);
+      expect(restored.savedAt, draft.savedAt);
+      expect(restored.canResume, isTrue);
+    });
+
+    test('SharedPrefs 新建实例仍能读到草稿（跨重启）', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefsBefore = await SharedPreferences.getInstance();
+      await SharedPrefsSessionStore(prefsBefore).saveDraft(
+        StoredDraft(
+          sessionId: 'survive',
+          partialContent: '未完成的输出',
+          wasStreaming: true,
+          retryAttempt: 1,
+          savedAt: DateTime(2026, 12, 3),
+        ),
+      );
+
+      final prefsAfter = await SharedPreferences.getInstance();
+      final storeAfter = SharedPrefsSessionStore(prefsAfter);
+      final loaded = await storeAfter.loadDraft();
+
+      expect(loaded, isNotNull);
+      expect(loaded!.partialContent, '未完成的输出');
+      expect(loaded.canResume, isTrue);
+
+      await storeAfter.clearDraft();
+      expect(await storeAfter.loadDraft(), isNull);
+    });
+  });
+
   group('D8 关键验收：杀进程重启恢复', () {
     TestWidgetsFlutterBinding.ensureInitialized();
 

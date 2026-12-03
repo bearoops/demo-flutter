@@ -96,11 +96,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         print('[Lifecycle] $record');
       },
       onResume: (snapshot) {
-        // 回前台且有快照：提示用户流式会话可恢复
-        setState(() => _lifecycleStatus =
-            '回到前台 · 已恢复 ${snapshot.partialContent.length} 字符'
-            '${snapshot.wasStreaming ? '（原会话在后台中断）' : ''}');
+        // 回前台且有快照：先把状态展示给用户，再用 partial 真正续传。
+        setState(() {
+          _lifecycleStatus =
+              '回到前台 · 已恢复 ${snapshot.partialContent.length} 字符'
+              '${snapshot.wasStreaming ? '（原会话在后台中断）' : ''}';
+          if (snapshot.wasStreaming) _isStreaming = false;
+        });
         _appendLog('🔄 切后台恢复：${snapshot.partialContent.length} 字符');
+        unawaited(_store?.clearDraft());
+
+        if (snapshot.wasStreaming && snapshot.partialContent.isNotEmpty) {
+          // 旧连接可能仍在后台存活，先取消再由 _send 发起新请求。
+          _subscription?.cancel();
+          _subscription = null;
+          _controller.text = '请从中断处继续';
+          unawaited(_send(resumePartial: snapshot.partialContent));
+        }
       },
     );
     _initStore();
@@ -120,6 +132,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // 也避免把 API Key 暴露在页面里；即使用户之前在移动端关过 Mock，这里也强制打开。
       if (kIsWeb) _settings.useMock = true;
 
+      // D7：先读草稿，_loadSession() 会清掉已消费的落盘草稿。
+      final draft = await _store!.loadDraft();
       final sessions = await _store!.loadAllSessions();
       if (sessions.isNotEmpty && mounted) {
         final latest = sessions.first;
@@ -127,6 +141,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _appendLog('💾 已恢复上次会话（${latest.messages.length} 条消息）');
       } else if (mounted) {
         setState(() => _storeReady = true);
+      }
+
+      // D7：进程被杀前的流式快照，冷启动时询问是否继续。
+      if (draft != null && draft.canResume && mounted) {
+        final resume = await _showDraftResumeDialog(draft);
+        if (resume) {
+          _controller.text = '请从中断处继续';
+          unawaited(_send(resumePartial: draft.partialContent));
+        } else {
+          await _store!.clearDraft();
+        }
       }
     } catch (e) {
       // 存储不可用时降级为无持久化，不影响主流程
@@ -157,6 +182,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       wasStreaming: _isStreaming,
       retryAttempt: _retryAttempt,
     );
+
+    // D7：切后台时把快照落盘，进程被系统杀掉后仍可恢复。
+    final snapshot = _tracker.snapshot;
+    final store = _store;
+    if (snapshot != null && store != null) {
+      unawaited(store.saveDraft(StoredDraft(
+        sessionId: _currentSessionId ?? '',
+        partialContent: snapshot.partialContent,
+        wasStreaming: snapshot.wasStreaming,
+        retryAttempt: snapshot.retryAttempt,
+        savedAt: snapshot.savedAt,
+      )));
+    }
   }
 
   @override
@@ -203,6 +241,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _retryAttempt = 0;
     _failure = null; // D9：清除上次错误态
     _tracker.clearSnapshot();
+    unawaited(_store?.clearDraft());
     _controller.clear();
 
     // D8：记录用户消息并落盘
@@ -327,6 +366,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _subscription?.cancel();
     _subscription = null;
     _tracker.clearSnapshot();
+    unawaited(_store?.clearDraft());
 
     // 关键点：已生成的半截内容必须转成一条正式消息，
     // 否则 _isStreaming 变 false 后 MessageList 不再渲染它，看起来像被"删除"
@@ -406,6 +446,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _failure = null;
     _retryStatus = null;
     _tracker.clearSnapshot();
+    unawaited(_store?.clearDraft());
     setState(() => _storeReady = true);
   }
 
@@ -421,6 +462,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _failure = null;
     _retryStatus = null;
     _tracker.clearSnapshot();
+    unawaited(_store?.clearDraft());
     _controller.clear();
     setState(() {});
   }
@@ -440,6 +482,32 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _loadSession(selected);
       _appendLog('📂 已打开历史会话（${selected.messages.length} 条消息）');
     }
+  }
+
+  /// 冷启动时发现落盘的流式快照，询问是否续传。
+  Future<bool> _showDraftResumeDialog(StoredDraft draft) async {
+    final resume = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('恢复上次未完成的输出？'),
+        content: Text(
+          '发现 ${draft.partialContent.length} 字符未完成的回复，'
+          '保存于 ${draft.savedAt.toLocal().toString().substring(0, 16).replaceFirst('T', ' ')}。'
+          '是否从中断处继续？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('丢弃'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('继续'),
+          ),
+        ],
+      ),
+    );
+    return resume ?? false;
   }
 
   /// 真实 API 配置缺失时，拦截发送并引导用户去设置页。

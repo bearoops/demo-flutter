@@ -57,12 +57,54 @@ class StoredSession {
       );
 }
 
+/// D7：流式中断快照（落盘，进程被杀也能恢复）。
+class StoredDraft {
+  final String sessionId;
+  final String partialContent;
+  final bool wasStreaming;
+  final int retryAttempt;
+  final DateTime savedAt;
+
+  const StoredDraft({
+    required this.sessionId,
+    required this.partialContent,
+    required this.wasStreaming,
+    required this.retryAttempt,
+    required this.savedAt,
+  });
+
+  bool get canResume => wasStreaming && partialContent.isNotEmpty;
+
+  Map<String, dynamic> toJson() => {
+        'sessionId': sessionId,
+        'partialContent': partialContent,
+        'wasStreaming': wasStreaming,
+        'retryAttempt': retryAttempt,
+        'savedAt': savedAt.toIso8601String(),
+      };
+
+  factory StoredDraft.fromJson(Map<String, dynamic> json) => StoredDraft(
+        sessionId: json['sessionId'] as String? ?? '',
+        partialContent: json['partialContent'] as String? ?? '',
+        wasStreaming: json['wasStreaming'] as bool? ?? false,
+        retryAttempt: json['retryAttempt'] as int? ?? 0,
+        savedAt: DateTime.tryParse(json['savedAt'] as String? ?? '') ??
+            DateTime.fromMillisecondsSinceEpoch(0),
+      );
+}
+
 /// 会话存储抽象（便于测试与替换实现）。
 abstract class SessionStore {
   Future<void> saveSession(StoredSession session);
   Future<StoredSession?> loadSession(String id);
   Future<List<StoredSession>> loadAllSessions();
   Future<void> deleteSession(String id);
+
+  /// D7：流式快照单独落盘，与会话消息解耦。
+  Future<void> saveDraft(StoredDraft draft);
+  Future<StoredDraft?> loadDraft();
+  Future<void> clearDraft();
+
   Future<void> clearAll();
 }
 
@@ -74,6 +116,7 @@ abstract class SessionStore {
 /// - 写入用 [SharedPreferences.setString]，异步但不阻塞 UI
 class SharedPrefsSessionStore implements SessionStore {
   static const String _indexKey = 'chat_sessions_index';
+  static const String _draftKey = 'chat_stream_draft';
   final SharedPreferences _prefs;
 
   SharedPrefsSessionStore(this._prefs);
@@ -119,11 +162,33 @@ class SharedPrefsSessionStore implements SessionStore {
   }
 
   @override
+  Future<void> saveDraft(StoredDraft draft) async {
+    await _prefs.setString(_draftKey, jsonEncode(draft.toJson()));
+  }
+
+  @override
+  Future<StoredDraft?> loadDraft() async {
+    final raw = _prefs.getString(_draftKey);
+    if (raw == null) return null;
+    try {
+      return StoredDraft.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> clearDraft() async {
+    await _prefs.remove(_draftKey);
+  }
+
+  @override
   Future<void> clearAll() async {
     for (final id in _indexIds) {
       await _prefs.remove(_keyFor(id));
     }
     await _prefs.remove(_indexKey);
+    await clearDraft();
   }
 
   List<String> get _indexIds => _prefs.getStringList(_indexKey) ?? [];
@@ -140,6 +205,7 @@ class SharedPrefsSessionStore implements SessionStore {
 /// 内存实现（单元测试用，无 Flutter 依赖）。
 class InMemorySessionStore implements SessionStore {
   final Map<String, StoredSession> _sessions = {};
+  StoredDraft? _draft;
 
   @override
   Future<void> saveSession(StoredSession session) async {
@@ -160,5 +226,17 @@ class InMemorySessionStore implements SessionStore {
   Future<void> deleteSession(String id) async => _sessions.remove(id);
 
   @override
-  Future<void> clearAll() async => _sessions.clear();
+  Future<void> saveDraft(StoredDraft draft) async => _draft = draft;
+
+  @override
+  Future<StoredDraft?> loadDraft() async => _draft;
+
+  @override
+  Future<void> clearDraft() async => _draft = null;
+
+  @override
+  Future<void> clearAll() async {
+    _sessions.clear();
+    _draft = null;
+  }
 }

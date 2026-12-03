@@ -1,9 +1,12 @@
 // 应用冒烟测试：验证主页面简洁 + 设置页承载次要配置。
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:demo_flutter/history_page.dart';
+import 'package:demo_flutter/session_store.dart';
 import 'package:demo_flutter/main.dart';
 import 'package:demo_flutter/settings_page.dart';
 
@@ -310,6 +313,88 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 条消息'), findsOneWidget,
         reason: '从历史列表打开后应恢复该会话');
+  });
+
+
+  testWidgets('冷启动发现落盘快照时询问并续传', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final savedAt = DateTime(2026, 12, 3, 10, 0);
+    final session = StoredSession(
+      id: 'draft-session',
+      updatedAt: savedAt,
+      messages: [
+        StoredMessage(role: 'user', content: '上一问', timestamp: savedAt),
+      ],
+    );
+    final draft = StoredDraft(
+      sessionId: 'draft-session',
+      partialContent: '上次没写完的回复',
+      wasStreaming: true,
+      retryAttempt: 1,
+      savedAt: savedAt,
+    );
+    SharedPreferences.setMockInitialValues({
+      'chat_sessions_index': ['draft-session'],
+      'chat_session_draft-session': jsonEncode(session.toJson()),
+      'chat_stream_draft': jsonEncode(draft.toJson()),
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    expect(find.text('恢复上次未完成的输出？'), findsOneWidget);
+
+    await tester.tap(find.text('继续'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('你好！你问的是「请从中断处继续」'),
+      findsOneWidget,
+      reason: '冷启动续传后应收到带续传 prompt 的 Mock 回复',
+    );
+  });
+
+  testWidgets('切后台再回前台自动用 partial 续传', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const MyApp());
+
+    await tester.enterText(find.byType(ui.TextField), '切后台测试');
+    await tester.tap(find.text('发送'));
+    // 默认 60ms/块，500ms 时流还在进行。
+    await tester.pump(const Duration(milliseconds: 500));
+
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.paused);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.hidden);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('你好！你问的是「请从中断处继续」'),
+      findsOneWidget,
+      reason: '回前台应真正重新发起续传，而不只是显示提示',
+    );
   });
 
   testWidgets('关闭 Mock 且缺少 Base URL/Key 时发送被拦截并引导去设置', (tester) async {
