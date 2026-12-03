@@ -291,7 +291,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _subscription?.cancel();
     _subscription = null;
     _tracker.clearSnapshot();
-    _appendLog('⏹ 手动停止');
+
+    // 关键点：已生成的半截内容必须转成一条正式消息，
+    // 否则 _isStreaming 变 false 后 MessageList 不再渲染它，看起来像被"删除"
+    if (_output.isNotEmpty) {
+      _messages.add(StoredMessage(
+        role: 'assistant',
+        content: '[已停止] ${_output.toString()}',
+        timestamp: DateTime.now(),
+      ));
+      unawaited(_persist());
+    }
+
+    _appendLog(_output.isEmpty
+        ? '⏹ 手动停止'
+        : '⏹ 手动停止，已保留 ${_output.length} 字符');
     setState(() => _isStreaming = false);
   }
 

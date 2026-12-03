@@ -37,6 +37,35 @@ void main() {
     );
   });
 
+  testWidgets('输出中点停止，已生成内容被保留不消失', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+
+    // 用较长延时，保证点停止时流还在输出中
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    final slider = find.byType(ui.Slider);
+    await tester.tap(slider, warnIfMissed: false);
+    await tester.drag(slider, const Offset(300, 0));
+    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试停止');
+    await tester.tap(find.text('发送'));
+    await tester.pump(const Duration(milliseconds: 1700)); // 延时调到 800ms，等 2 个 chunk 到达
+
+    // 此时正在流式中，点停止
+    await tester.tap(find.text('停止'));
+    await tester.pumpAndSettle();
+
+    // 关键断言：已生成内容仍在列表中（此前会消失，因为 MessageList 只在
+    // isStreaming=true 时渲染 _output，而停止后半截内容没进 _messages）
+    expect(
+      find.textContaining('[已停止]'),
+      findsOneWidget,
+      reason: '点停止后应把半截内容转成正式消息保留',
+    );
+  });
+
   testWidgets('点击设置图标进入二级页面，次要配置都在那里', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
