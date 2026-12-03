@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'error_boundary.dart';
+import 'failure_view.dart';
 import 'lifecycle.dart';
 import 'retry_client.dart';
 import 'session_store.dart';
@@ -57,6 +59,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final List<StoredMessage> _messages = [];
   String? _currentSessionId;
   bool _storeReady = false;
+
+  // D9：失效边界
+  FailureState? _failure;
+  FailureKind? _simulateFailure; // 演示用：模拟特定错误类型
+  static const FailureClassifier _classifier = FailureClassifier();
 
   // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
@@ -159,14 +166,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _log.add(line));
   }
 
-  Future<void> _send() async {
+  Future<void> _send({bool keepOutput = false}) async {
     final prompt = _controller.text.trim();
     if (prompt.isEmpty || _isStreaming) return;
 
-    _output.clear();
+    if (!keepOutput) _output.clear();
     _log.clear();
     _retryStatus = null;
     _retryAttempt = 0;
+    _failure = null; // D9：清除上次错误态
     _tracker.clearSnapshot();
     _controller.clear();
 
@@ -181,11 +189,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _isStreaming = true);
 
     // 基础客户端
-    final SseChatClient base = _useMock
-        ? (_simulateDrop
-            ? FlakyMockSseClient(failAtIndex: 3, failCount: 1)
-            : MockSseClient())
-        : LlmSseClient(baseUrl: _baseUrl, apiKey: _apiKey, model: _model);
+    SseChatClient base;
+    if (_simulateFailure != null) {
+      // D9 演示：按指定类型抛错
+      base = FailingMockClient(kind: _simulateFailure!);
+    } else if (_useMock) {
+      base = _simulateDrop
+          ? FlakyMockSseClient(failAtIndex: 3, failCount: 1)
+          : MockSseClient();
+    } else {
+      base = LlmSseClient(baseUrl: _baseUrl, apiKey: _apiKey, model: _model);
+    }
 
     // D6：包一层重试客户端
     final SseChatClient client = RetryingSseClient(
@@ -227,21 +241,35 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               });
             },
             onError: (Object error) {
-              if (error is RetryExhaustedException) {
-                // 重试耗尽：保留已收到的半截内容
-                _appendLog('❌ $error，已保留 ${error.partialContent.length} 字符');
-              } else {
-                _appendLog('❌ 错误: $error');
-              }
+              // D9：分类错误 → 生成错误态 UI
+              final failure = _classifier.classify(
+                error,
+                partialContent: _output.toString(),
+              );
               setState(() {
+                _failure = failure;
                 _isStreaming = false;
                 _retryStatus = null;
               });
+              _appendLog('❌ ${failure.kind.name}: ${failure.title}');
+              // D8：半截内容也落盘，重启后可见
+              if (_output.isNotEmpty) {
+                _messages.add(StoredMessage(
+                  role: 'assistant',
+                  content: '[生成中断] ${_output.toString()}',
+                  timestamp: DateTime.now(),
+                ));
+                unawaited(_persist());
+              }
             },
           );
     } catch (e) {
-      _appendLog('❌ 连接失败: $e');
-      setState(() => _isStreaming = false);
+      final failure = _classifier.classify(e, partialContent: _output.toString());
+      setState(() {
+        _failure = failure;
+        _isStreaming = false;
+      });
+      _appendLog('❌ 连接失败: ${failure.title}');
     }
   }
 
@@ -251,6 +279,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _tracker.clearSnapshot();
     _appendLog('⏹ 手动停止');
     setState(() => _isStreaming = false);
+  }
+
+  /// D9 恢复动作 1：重试 —— 用已收内容续传。
+  void _retryFromFailure() {
+    final partial = _failure?.partialContent ?? '';
+    _appendLog('🔄 用户手动重试（保留 ${partial.length} 字符）');
+    _simulateFailure = null; // 清掉模拟错误，避免再次触发
+    _failure = null;
+    // 保留已收内容，重新发起续传请求
+    _controller.text = '请从中断处继续';
+    _send(keepOutput: true);
+  }
+
+  /// D9 恢复动作 2：降级到 Mock 模式。
+  void _fallbackToMock() {
+    _appendLog('🔄 降级到 Mock 模式，继续演示');
+    setState(() {
+      _useMock = true;
+      _simulateFailure = null;
+      _simulateDrop = false;
+      _failure = null;
+    });
+    _controller.text = '降级后继续生成';
+    _send();
   }
 
   /// 模拟切后台 → 回前台（演示用，真机切后台走同样的 didChangeAppLifecycleState）。
@@ -293,7 +345,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('SSE 解析验证 · D2'),
+        title: const Text('流式 AI 对话 · D9 失效边界'),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           Row(
@@ -355,6 +407,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                    // D9：模拟错误类型下拉
+                    Row(
+                      children: [
+                        const Text('模拟错误(D9)', style: TextStyle(fontSize: 12)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButton<FailureKind?>(
+                            value: _simulateFailure,
+                            isDense: true,
+                            hint: const Text('不模拟', style: TextStyle(fontSize: 12)),
+                            items: [
+                              const DropdownMenuItem<FailureKind?>(
+                                value: null,
+                                child: Text('不模拟', style: TextStyle(fontSize: 12)),
+                              ),
+                              ...FailureKind.values.map((k) => DropdownMenuItem<FailureKind?>(
+                                    value: k,
+                                    child: Text(k.name, style: const TextStyle(fontSize: 12)),
+                                  )),
+                            ],
+                            onChanged: _isStreaming
+                                ? null
+                                : (v) => setState(() => _simulateFailure = v),
+                          ),
+                        ),
+                      ],
+                    ),
                     Text(
                       _storeReady
                           ? '💾 会话持久化已启用 · ${_messages.length} 条消息'
@@ -402,6 +481,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ),
               ],
             ),
+            // D9：错误态 UI（有错误时显示，含重试/降级按钮）
+            if (_failure != null)
+              FailureView(
+                failure: _failure!,
+                onRetry: _retryFromFailure,
+                onFallback: _fallbackToMock,
+              ),
             const SizedBox(height: 16),
             Text('输出：', style: Theme.of(context).textTheme.titleSmall),
             Expanded(

@@ -8,7 +8,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
 
     // 验证页面基本结构
-    expect(find.text('SSE 解析验证 · D2'), findsOneWidget);
+    expect(find.text('流式 AI 对话 · D9 失效边界'), findsOneWidget);
     expect(find.byType(ui.TextField), findsOneWidget);
     expect(find.text('发送'), findsOneWidget);
 
