@@ -12,6 +12,7 @@
 
 - ✅ **SSE 流式接收**：`dart:io HttpClient` 手动解析，完全控制连接生命周期
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
+- ✅ **Markdown 渲染与复制**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块，文本可选中，代码块与整条回复可一键复制（纯文本回复仍走轻量 `Text`）
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；**Web 端固定 Mock**（浏览器不支持 `dart:io HttpClient`，也不在页面暴露 Key）
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
@@ -79,6 +80,7 @@ flutter run \
 | 状态管理 | `setState`（D2 最小验证）→ 后续换 `Provider` |
 | SSE 解析 | `dart:io HttpClient` + `utf8.decoder` 手动分帧 |
 | 流式渲染 | `StreamController` + `StreamBuilder` |
+| Markdown | `flutter_markdown`，代码块 / 回复一键复制 |
 | 平台 | iOS 模拟器为主，Android 双端验证（D10）；Web 构建通过但固定 Mock |
 
 ## 项目结构
@@ -94,7 +96,7 @@ lib/
 ├── api_config.dart    # 真实 API 配置 + shared_preferences 持久化
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
 ├── failure_view.dart  # D9：错误态 UI 组件
-├── message_list.dart  # D10：ListView.builder 长列表懒加载
+├── message_list.dart  # D10 + Markdown：懒加载列表、Markdown 渲染与复制
 └── settings_page.dart # 二级设置页：演示配置与次要操作
 test/
 ├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
@@ -120,7 +122,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 87 个通过）
+flutter test                            # 全部测试（当前 88 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

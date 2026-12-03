@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:demo_flutter/message_list.dart';
 import 'package:demo_flutter/session_store.dart';
@@ -40,6 +41,8 @@ void main() {
     // 前几条可见
     expect(find.text('消息 0'), findsOneWidget);
     expect(find.text('消息 1'), findsOneWidget);
+    expect(find.byType(MarkdownBody), findsNothing,
+        reason: '纯文本回复不应引入 Markdown 渲染开销');
 
     // 第 400 条在视口外 —— ListView.builder 不应构建它
     expect(find.text('消息 400'), findsNothing,
@@ -66,6 +69,40 @@ void main() {
     ));
 
     expect(find.textContaining('正在生成的内容'), findsOneWidget);
+  });
+
+
+  testWidgets('助手回复支持 Markdown 渲染与复制', (tester) async {
+    const markdown = '```dart\nvoid main() {}\n```';
+    String? copied;
+
+    await tester.pumpWidget(ui.MaterialApp(
+      home: ui.Scaffold(
+        body: ui.SizedBox(
+          height: 400,
+          child: MessageList(
+            messages: [
+              StoredMessage(
+                role: 'assistant',
+                content: markdown,
+                timestamp: DateTime.now(),
+              ),
+            ],
+            streamingText: '',
+            isStreaming: false,
+            onCopy: (text) async => copied = text,
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.byType(MarkdownBody), findsOneWidget);
+
+    final copyButton = find.byIcon(ui.Icons.copy);
+    expect(copyButton, findsOneWidget);
+    await tester.tap(copyButton);
+    await tester.pumpAndSettle();
+    expect(copied, markdown);
   });
 
   testWidgets('空列表显示占位符', (tester) async {

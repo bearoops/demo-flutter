@@ -1,6 +1,22 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'session_store.dart';
+
+/// 复制文本回调。注入到测试里可以断言复制内容，避免依赖平台剪贴板。
+typedef CopyTextCallback = Future<void> Function(String text);
+
+/// 默认的剪贴板实现。
+Future<void> defaultCopyText(String text) =>
+    Clipboard.setData(ClipboardData(text: text));
+
+final RegExp _markdownPattern = RegExp(
+  r'(```)|(^\s{0,3}#{1,6}\s)|(^\s{0,3}[-*+]\s)|(^\s*>\s)|(\*\*[^*]+\*\*)|(__[^_]+__)|(\[[^\]]+\]\([^)]+\))',
+  multiLine: true,
+);
+
+bool _looksLikeMarkdown(String text) => _markdownPattern.hasMatch(text);
 
 /// D10：长会话消息列表（懒加载）。
 ///
@@ -16,6 +32,7 @@ class MessageList extends StatelessWidget {
   final String streamingText; // 正在流式生成的文本
   final bool isStreaming;
   final ScrollController? controller;
+  final CopyTextCallback? onCopy;
 
   const MessageList({
     super.key,
@@ -23,6 +40,7 @@ class MessageList extends StatelessWidget {
     required this.streamingText,
     required this.isStreaming,
     this.controller,
+    this.onCopy,
   });
 
   @override
@@ -46,7 +64,10 @@ class MessageList extends StatelessWidget {
         if (isStreaming && index == messages.length) {
           return _StreamingBubble(text: streamingText);
         }
-        return _MessageBubble(message: messages[index]);
+        return _MessageBubble(
+          message: messages[index],
+          onCopy: onCopy,
+        );
       },
     );
   }
@@ -55,12 +76,33 @@ class MessageList extends StatelessWidget {
 /// 单条消息（无状态，可 const 优化）。
 class _MessageBubble extends StatelessWidget {
   final StoredMessage message;
+  final CopyTextCallback? onCopy;
 
-  const _MessageBubble({required this.message});
+  const _MessageBubble({required this.message, this.onCopy});
+
+  Future<void> _copy(BuildContext context) async {
+    final text = message.content;
+    if (text.isEmpty) return;
+    try {
+      await (onCopy ?? defaultCopyText)(text);
+      if (context.mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text('已复制'),
+            duration: Duration(seconds: 1),
+          ),
+        );
+      }
+    } catch (_) {
+      // 剪贴板不可用时静默失败，不打断对话。
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
+    final useMarkdown = !isUser && _looksLikeMarkdown(message.content);
+
     return Align(
       alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -73,9 +115,33 @@ class _MessageBubble extends StatelessWidget {
           color: isUser ? Colors.deepPurple.shade50 : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Text(
-          message.content,
-          style: const TextStyle(fontSize: 15),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (useMarkdown)
+              MarkdownBody(
+                data: message.content,
+                selectable: true,
+                fitContent: true,
+              )
+            else
+              Text(
+                message.content,
+                style: const TextStyle(fontSize: 15),
+              ),
+            if (!isUser && message.content.isNotEmpty)
+              Align(
+                alignment: Alignment.centerRight,
+                heightFactor: 0.75,
+                child: IconButton(
+                  icon: const Icon(Icons.copy, size: 16),
+                  tooltip: '复制回复',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _copy(context),
+                ),
+              ),
+          ],
         ),
       ),
     );
