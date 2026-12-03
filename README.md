@@ -19,6 +19,7 @@
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：`WidgetsBindingObserver` 监听生命周期，切后台保存会话快照、回前台恢复；状态机纯 Dart 可单测；设置页可调输出延时，方便真机切后台演示
 - ✅ **会话持久化（D8）**：`shared_preferences` 落盘，**杀进程重启后历史仍在**；存储层抽象可替换；损坏数据容错
+- ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
 - ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；自动滚动到底部
 - ⚠️ **双端**：代码无平台依赖 + Web 构建通过；iOS 真机/Android 需用户环境验证（见 D10 文档）
@@ -69,7 +70,8 @@ flutter run \
 3. 设置页把输出延时调到 400–800ms → 保存 → 发送 → 趁输出时用真手势切后台 → 回来显示「已恢复 N 字符」✅
 4. **完全退出 App 再重启 → 上次对话自动恢复**（会话持久化）✅
 5. 设置页「模拟错误」选 `rateLimit` 或 `auth` → 保存 → 错误卡片区分「可重试」与「只能降级」，可展开半截内容 ✅
-6. 滚动长对话（500 条）→ 流畅懒加载；在 Web/iOS/Android 各跑一次（跨端）⚠️
+6. 点顶栏「新对话」→ 再点「历史会话」→ 打开刚才的对话，验证多会话切换 ✅
+7. 滚动长对话（500 条）→ 流畅懒加载；在 Web/iOS/Android 各跑一次（跨端）⚠️
 
 > ⚠️ **iOS 真机注意**：debug 模式拔线后无法从主屏幕启动（Flutter 限制），验证第 4 步「重启恢复」必须用 `flutter run --profile` 或 `--release` 安装，详见 [D8 文档](docs/D8-会话持久化.md)。
 > ⚠️ 第 6 步的 Android/iOS 真机运行需你本地环境（SDK + 正常终端），代码层面已验证跨平台。前 5 步在模拟器可直接演示。
@@ -99,7 +101,8 @@ lib/
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
 ├── failure_view.dart  # D9：错误态 UI 组件
 ├── message_list.dart  # D10 + Markdown：懒加载列表、Markdown 渲染与复制
-└── settings_page.dart # 二级设置页：演示配置与次要操作
+├── settings_page.dart # 二级设置页：演示配置与次要操作
+└── history_page.dart  # 历史会话列表：打开 / 删除已保存会话
 test/
 ├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
@@ -124,7 +127,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 89 个通过）
+flutter test                            # 全部测试（当前 90 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

@@ -8,6 +8,7 @@ import 'api_config.dart';
 import 'chat_context.dart';
 import 'error_boundary.dart';
 import 'failure_view.dart';
+import 'history_page.dart';
 import 'lifecycle.dart';
 import 'message_list.dart';
 import 'retry_client.dart';
@@ -122,19 +123,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final sessions = await _store!.loadAllSessions();
       if (sessions.isNotEmpty && mounted) {
         final latest = sessions.first;
-        setState(() {
-          _currentSessionId = latest.id;
-          _messages
-            ..clear()
-            ..addAll(latest.messages);
-          _output
-            ..clear()
-            ..write(latest.messages
-                .where((m) => m.role == 'assistant')
-                .map((m) => m.content)
-                .join());
-          _storeReady = true;
-        });
+        _loadSession(latest);
         _appendLog('💾 已恢复上次会话（${latest.messages.length} 条消息）');
       } else if (mounted) {
         setState(() => _storeReady = true);
@@ -400,6 +389,59 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  /// 把一条已保存会话载入当前界面。
+  void _loadSession(StoredSession session) {
+    _currentSessionId = session.id;
+    _messages
+      ..clear()
+      ..addAll(session.messages);
+    // 非流式状态下 _output 不显示，但保留最后一段回答便于状态提示与续传。
+    _output
+      ..clear()
+      ..write(session.messages
+          .where((m) => m.role == 'assistant')
+          .map((m) => m.content)
+          .join());
+    _log.clear();
+    _failure = null;
+    _retryStatus = null;
+    _tracker.clearSnapshot();
+    setState(() => _storeReady = true);
+  }
+
+  /// 新对话：只清空当前界面，不删除已保存的历史会话。
+  void _startNewChat() {
+    if (_isStreaming) return;
+    _subscription?.cancel();
+    _subscription = null;
+    _currentSessionId = null;
+    _messages.clear();
+    _output.clear();
+    _log.clear();
+    _failure = null;
+    _retryStatus = null;
+    _tracker.clearSnapshot();
+    _controller.clear();
+    setState(() {});
+  }
+
+  /// 打开历史列表，选择一条会话后载回主界面。
+  Future<void> _openHistory() async {
+    final selected = await Navigator.of(context).push<StoredSession>(
+      MaterialPageRoute<StoredSession>(
+        builder: (_) => HistoryPage(
+          loadSessions: () async =>
+              _store?.loadAllSessions() ?? <StoredSession>[],
+          onDelete: (id) async => _store?.deleteSession(id),
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      _loadSession(selected);
+      _appendLog('📂 已打开历史会话（${selected.messages.length} 条消息）');
+    }
+  }
+
   /// 真实 API 配置缺失时，拦截发送并引导用户去设置页。
   Future<void> _showApiConfigRequired() async {
     final goSettings = await showDialog<bool>(
@@ -463,6 +505,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
+          IconButton(
+            icon: const Icon(Icons.add_comment_outlined),
+            tooltip: '新对话',
+            onPressed: _isStreaming ? null : _startNewChat,
+          ),
+          IconButton(
+            icon: const Icon(Icons.history),
+            tooltip: '历史会话',
+            onPressed: _isStreaming ? null : _openHistory,
+          ),
           IconButton(
             icon: const Icon(Icons.settings),
             tooltip: '演示设置',

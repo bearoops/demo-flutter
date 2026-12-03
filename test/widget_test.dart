@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:demo_flutter/history_page.dart';
 import 'package:demo_flutter/main.dart';
 import 'package:demo_flutter/settings_page.dart';
 
@@ -280,6 +281,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('真实 API'), findsOneWidget,
         reason: '点保存后配置才生效');
+  });
+
+
+  testWidgets('新对话清空当前会话，历史列表可重新打开', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const MyApp());
+    await tester.enterText(find.byType(ui.TextField), '第一条会话');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('2 条消息'), findsOneWidget);
+
+    await tester.tap(find.byIcon(ui.Icons.add_comment_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('0 条消息'), findsOneWidget,
+        reason: '新对话只清空当前界面，不删除历史');
+
+    await tester.tap(find.byIcon(ui.Icons.history));
+    await tester.pumpAndSettle();
+    expect(find.byType(HistoryPage), findsOneWidget);
+    expect(find.textContaining('第一条会话'), findsWidgets);
+
+    await tester.tap(find.byType(ui.ListTile).first);
+    await tester.pumpAndSettle();
+    expect(find.text('2 条消息'), findsOneWidget,
+        reason: '从历史列表打开后应恢复该会话');
   });
 
   testWidgets('关闭 Mock 且缺少 Base URL/Key 时发送被拦截并引导去设置', (tester) async {
