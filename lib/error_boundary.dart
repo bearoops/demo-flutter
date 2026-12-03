@@ -65,6 +65,19 @@ class FailureClassifier {
       );
     }
 
+    if (error is SseIncompleteException) {
+      return FailureState(
+        kind: FailureKind.network,
+        title: '响应未正常结束',
+        detail: error.toString(),
+        suggestion: '服务端没有发送结束帧，已保留内容，可重试',
+        canRetry: true,
+        canFallback: true,
+        partialContent: partialContent,
+        occurredAt: DateTime.now(),
+      );
+    }
+
     if (error is SocketException) {
       return FailureState(
         kind: FailureKind.network,

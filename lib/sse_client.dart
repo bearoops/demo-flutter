@@ -19,6 +19,19 @@ class SseEvent {
   String toString() => 'SseEvent(event: $event, id: $id, data: ${data.length} chars)';
 }
 
+/// 流在收到 `[DONE]` 之前就结束了。
+///
+/// 真实网络里很常见：连接被中间设备正常关闭，但服务端并没有发结束帧。
+/// 抛出它可以让上层 `RetryingSseClient` 走重试，而不是把半截内容当成功。
+class SseIncompleteException implements Exception {
+  final String message;
+
+  const SseIncompleteException(this.message);
+
+  @override
+  String toString() => 'SseIncompleteException: $message';
+}
+
 /// 把任意字节流解析成 SSE 事件流。
 ///
 /// 关键点（D2 的技术核心）：
@@ -112,6 +125,35 @@ String? extractDelta(String data) {
   }
 }
 
+/// 把 SSE 事件流转换成纯文本 delta 流，并负责结束与空闲判定。
+///
+/// - [idleTimeout]：连续多久没有新事件就抛 `TimeoutException`；
+///   真实网络里「连接还在、但服务端不再推数据」比直接断网更常见。
+/// - [requireDoneSignal]：流结束时是否必须见过 `[DONE]`。
+///   OpenAI 兼容接口会发 `data: [DONE]`，缺失时抛 [SseIncompleteException]，
+///   交给上层重试；个别不发送结束帧的供应商可以关掉这个检查。
+Stream<String> deltasFromEvents(
+  Stream<SseEvent> events, {
+  Duration? idleTimeout,
+  bool requireDoneSignal = true,
+}) async* {
+  var sawDone = false;
+  final source = idleTimeout == null ? events : events.timeout(idleTimeout);
+
+  await for (final event in source) {
+    if (event.data.trim() == '[DONE]') {
+      sawDone = true;
+      break;
+    }
+    final delta = extractDelta(event.data);
+    if (delta != null && delta.isNotEmpty) yield delta;
+  }
+
+  if (requireDoneSignal && !sawDone) {
+    throw const SseIncompleteException('SSE 流在收到 [DONE] 前结束');
+  }
+}
+
 /// 两种 SSE 客户端的公共接口（Dart 隐式接口）。
 abstract class SseChatClient {
   Stream<String> streamChat(List<Map<String, String>> messages);
@@ -122,12 +164,25 @@ class LlmSseClient implements SseChatClient {
   final String baseUrl;
   final String apiKey;
   final String model;
+
+  /// 建立连接 / 等待响应头的上限。
+  final Duration connectionTimeout;
+
+  /// 连续多久没有收到任何 SSE 事件就判定为空闲超时。
+  final Duration idleTimeout;
+
+  /// 流结束时是否必须见过 `[DONE]`。
+  final bool requireDoneSignal;
+
   HttpClient? _client;
 
   LlmSseClient({
     required this.baseUrl,
     required this.apiKey,
     required this.model,
+    this.connectionTimeout = const Duration(seconds: 10),
+    this.idleTimeout = const Duration(seconds: 15),
+    this.requireDoneSignal = true,
   });
 
   /// 建立 SSE 连接，返回文本 delta 流。
@@ -135,30 +190,40 @@ class LlmSseClient implements SseChatClient {
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     _client?.close(force: true);
-    _client = HttpClient();
+    final client = HttpClient()..connectionTimeout = connectionTimeout;
+    _client = client;
 
-    final uri = Uri.parse('$baseUrl/chat/completions');
-    final request = await _client!.postUrl(uri);
-    request.headers
-      ..set('Authorization', 'Bearer $apiKey')
-      ..set('Content-Type', 'application/json')
-      ..set('Accept', 'text/event-stream');
+    try {
+      final uri = Uri.parse('$baseUrl/chat/completions');
+      final request = await client.postUrl(uri);
+      request.headers
+        ..set('Authorization', 'Bearer $apiKey')
+        ..set('Content-Type', 'application/json')
+        ..set('Accept', 'text/event-stream');
 
-    request.add(utf8.encode(jsonEncode({
-      'model': model,
-      'messages': messages,
-      'stream': true,
-    })));
+      request.add(utf8.encode(jsonEncode({
+        'model': model,
+        'messages': messages,
+        'stream': true,
+      })));
 
-    final response = await request.close();
-    if (response.statusCode != 200) {
-      final body = await response.transform(utf8.decoder).join();
-      throw HttpException('SSE 请求失败 ${response.statusCode}: $body');
-    }
+      // 响应头也可能一直不返回，这里单独加超时，避免卡在 await。
+      final response = await request.close().timeout(connectionTimeout);
+      if (response.statusCode != 200) {
+        final body = await response.transform(utf8.decoder).join();
+        throw HttpException('SSE 请求失败 ${response.statusCode}: $body');
+      }
 
-    await for (final event in parseSseTextStream(response.transform(utf8.decoder))) {
-      final delta = extractDelta(event.data);
-      if (delta != null && delta.isNotEmpty) yield delta;
+      // P0-5：交给 deltasFromEvents 统一处理空闲超时与 [DONE] 校验。
+      yield* deltasFromEvents(
+        parseSseTextStream(response.transform(utf8.decoder)),
+        idleTimeout: idleTimeout,
+        requireDoneSignal: requireDoneSignal,
+      );
+    } finally {
+      // 正常结束、异常、用户取消都走这里，避免连接泄漏。
+      client.close(force: true);
+      if (identical(_client, client)) _client = null;
     }
   }
 

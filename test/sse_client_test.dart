@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:demo_flutter/sse_client.dart';
@@ -82,6 +83,114 @@ void main() {
 
     test('非 JSON 当纯文本', () {
       expect(extractDelta('直接文本'), '直接文本');
+    });
+  });
+
+
+  group('deltasFromEvents 结束与空闲判定', () {
+    Stream<SseEvent> events(List<String> data) =>
+        Stream<SseEvent>.fromIterable(data.map((d) => SseEvent(data: d)));
+
+    test('收到 [DONE] 时正常结束并只输出内容 delta', () async {
+      final deltas = await deltasFromEvents(events([
+        '{"choices":[{"delta":{"content":"你"}}]}',
+        '{"choices":[{"delta":{"content":"好"}}]}',
+        '[DONE]',
+      ])).toList();
+
+      expect(deltas, ['你', '好']);
+    });
+
+    test('没有 [DONE] 就结束会抛 SseIncompleteException', () async {
+      await expectLater(
+        deltasFromEvents(events([
+          '{"choices":[{"delta":{"content":"半截"}}]}',
+        ])).toList(),
+        throwsA(isA<SseIncompleteException>()),
+      );
+    });
+
+    test('requireDoneSignal=false 时允许无 [DONE] 结束', () async {
+      final deltas = await deltasFromEvents(
+        events([
+          '{"choices":[{"delta":{"content":"纯文本"}}]}',
+        ]),
+        requireDoneSignal: false,
+      ).toList();
+
+      expect(deltas, ['纯文本']);
+    });
+
+    test('空闲超时会抛 TimeoutException', () async {
+      final controller = StreamController<SseEvent>();
+      addTearDown(controller.close);
+
+      await expectLater(
+        deltasFromEvents(
+          controller.stream,
+          idleTimeout: const Duration(milliseconds: 10),
+        ).toList(),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+  });
+
+  group('LlmSseClient 结束帧', () {
+    Future<HttpServer> serve(String body) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((request) async {
+        request.response.headers.contentType =
+            ContentType('text', 'event-stream', charset: 'utf-8');
+        request.response.write(body);
+        await request.response.close();
+      });
+      return server;
+    }
+
+    test('收到 [DONE] 时正常返回 delta', () async {
+      final server = await serve(
+        'data: {"choices":[{"delta":{"content":"你"}}]}\n\n'
+        'data: [DONE]\n\n',
+      );
+      addTearDown(() => server.close(force: true));
+
+      final client = LlmSseClient(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        apiKey: 'test-key',
+        model: 'test-model',
+        idleTimeout: const Duration(seconds: 2),
+      );
+
+      final deltas = await client
+          .streamChat([
+            {'role': 'user', 'content': '测试'},
+          ])
+          .toList();
+
+      expect(deltas.join(), '你');
+    });
+
+    test('没有 [DONE] 时抛 SseIncompleteException', () async {
+      final server = await serve(
+        'data: {"choices":[{"delta":{"content":"半截"}}]}\n\n',
+      );
+      addTearDown(() => server.close(force: true));
+
+      final client = LlmSseClient(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        apiKey: 'test-key',
+        model: 'test-model',
+        idleTimeout: const Duration(seconds: 2),
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<SseIncompleteException>()),
+      );
     });
   });
 
