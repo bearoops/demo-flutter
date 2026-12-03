@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'lifecycle.dart';
 import 'retry_client.dart';
 import 'sse_client.dart';
 
@@ -33,7 +34,7 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _output = StringBuffer();
   final _log = <String>[];
@@ -43,6 +44,11 @@ class _ChatPageState extends State<ChatPage> {
   bool _useMock = true; // 默认 Mock，无需 API Key 即可验证
   bool _simulateDrop = false; // D6：是否模拟断网
   String? _retryStatus; // D6：当前重试状态（显示给用户看）
+
+  // D7：生命周期追踪（mixin 需要的字段）
+  late final SessionLifecycleTracker _tracker;
+  String? _lifecycleStatus; // 前后台状态提示
+  int _retryAttempt = 0; // 当前重试次数（供快照记录）
 
   // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
@@ -57,7 +63,39 @@ class _ChatPageState extends State<ChatPage> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _tracker = SessionLifecycleTracker(
+      onStateChanged: (record) {
+        setState(() => _lifecycleStatus = record.toString());
+        // ignore: avoid_print
+        print('[Lifecycle] $record');
+      },
+      onResume: (snapshot) {
+        // 回前台且有快照：提示用户流式会话可恢复
+        setState(() => _lifecycleStatus =
+            '回到前台 · 已恢复 ${snapshot.partialContent.length} 字符'
+            '${snapshot.wasStreaming ? '（原会话在后台中断）' : ''}');
+        _appendLog('🔄 切后台恢复：${snapshot.partialContent.length} 字符');
+      },
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    forwardLifecycleState(
+      _tracker,
+      state,
+      partialContent: _output.toString(),
+      wasStreaming: _isStreaming,
+      retryAttempt: _retryAttempt,
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _controller.dispose();
     super.dispose();
@@ -74,6 +112,8 @@ class _ChatPageState extends State<ChatPage> {
     _output.clear();
     _log.clear();
     _retryStatus = null;
+    _retryAttempt = 0;
+    _tracker.clearSnapshot();
     _controller.clear();
     setState(() => _isStreaming = true);
 
@@ -88,6 +128,7 @@ class _ChatPageState extends State<ChatPage> {
     final SseChatClient client = RetryingSseClient(
       inner: base,
       onRetry: (event) {
+        _retryAttempt = event.attempt; // D7：快照记录当前重试次数
         _appendLog('🔄 ${event.toString()}');
         setState(() => _retryStatus = '重试 ${event.attempt}/${_retryConfig.maxRetries} · '
             '已收 ${event.receivedChars} 字符');
@@ -137,8 +178,29 @@ class _ChatPageState extends State<ChatPage> {
   void _stop() {
     _subscription?.cancel();
     _subscription = null;
+    _tracker.clearSnapshot();
     _appendLog('⏹ 手动停止');
     setState(() => _isStreaming = false);
+  }
+
+  /// 模拟切后台 → 回前台（演示用，真机切后台走同样的 didChangeAppLifecycleState）。
+  void _simulateBackground() {
+    _tracker.handleStateChange(
+      AppLifecycleState.paused,
+      partialContent: _output.toString(),
+      wasStreaming: _isStreaming,
+      retryAttempt: _retryAttempt,
+    );
+    // 模拟短暂停留后恢复 —— onResume 回调会显示"已恢复 N 字符"提示
+    Future<void>.delayed(const Duration(milliseconds: 800), () {
+      if (!mounted) return;
+      _tracker.handleStateChange(
+        AppLifecycleState.resumed,
+        partialContent: _output.toString(),
+        wasStreaming: false, // 后台期间连接已断，恢复时按"已中断"处理
+        retryAttempt: _retryAttempt,
+      );
+    });
   }
 
   String _truncate(String s) {
@@ -203,6 +265,15 @@ class _ChatPageState extends State<ChatPage> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                    if (_lifecycleStatus != null)
+                      Text(
+                        _lifecycleStatus!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -229,6 +300,12 @@ class _ChatPageState extends State<ChatPage> {
                   onPressed: _isStreaming ? _stop : null,
                   icon: const Icon(Icons.stop),
                   label: const Text('停止'),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  onPressed: _simulateBackground,
+                  icon: const Icon(Icons.airplane_ticket),
+                  label: const Text('切后台(D7)'),
                 ),
               ],
             ),
