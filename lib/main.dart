@@ -190,6 +190,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 收起键盘：点发送按钮或回车提交后都让出屏幕空间给对话
     FocusManager.instance.primaryFocus?.unfocus();
 
+    // Web 端强制 Mock：即使设置里被改成真实 API，也不会走到 dart:io 的 HttpClient。
+    final useMock = kIsWeb || _settings.useMock;
+
+    // 关闭 Mock 却没填 Base URL / Key 时，不要发请求，先引导去设置页。
+    if (!useMock && !_settings.apiConfig.isValid) {
+      _appendLog('⚠️ 未配置真实 API，已拦截发送');
+      await _showApiConfigRequired();
+      return;
+    }
+
     final isResume = resumePartial != null && resumePartial.isNotEmpty;
     if (isResume) {
       // 手动重试：输出区从半截内容继续，最终只落一条完整回复。
@@ -217,8 +227,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _isStreaming = true);
 
     // 基础客户端
-    // Web 端强制 Mock：即使设置里被改成真实 API，也不会走到 dart:io 的 HttpClient。
-    final useMock = kIsWeb || _settings.useMock;
     SseChatClient base;
     if (_settings.simulateFailure != null) {
       // D9 演示：按指定类型抛错
@@ -390,6 +398,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _log.clear();
     _appendLog('🗑 历史已清空');
     setState(() {});
+  }
+
+  /// 真实 API 配置缺失时，拦截发送并引导用户去设置页。
+  Future<void> _showApiConfigRequired() async {
+    final goSettings = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('需要配置真实 API'),
+        content: const Text(
+          '当前已关闭 Mock，但还没有填写 Base URL 或 API Key。'
+          '请先到设置页填写，或重新打开 Mock 模式。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('去设置'),
+          ),
+        ],
+      ),
+    );
+    if (goSettings == true && mounted) {
+      await _openSettings();
+    }
   }
 
   /// 打开二级设置页（演示配置与次要操作都在这里）。

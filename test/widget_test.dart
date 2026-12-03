@@ -281,4 +281,28 @@ void main() {
     expect(find.text('真实 API'), findsOneWidget,
         reason: '点保存后配置才生效');
   });
+
+  testWidgets('关闭 Mock 且缺少 Base URL/Key 时发送被拦截并引导去设置', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ui.SwitchListTile).first); // 关掉 Mock
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试');
+    await tester.tap(find.text('发送'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('需要配置真实 API'), findsOneWidget);
+    expect(find.text('0 条消息'), findsOneWidget,
+        reason: '拦截后不应把当前输入写成用户消息');
+
+    await tester.tap(find.text('去设置'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsPage), findsOneWidget,
+        reason: '点「去设置」应直接打开设置页');
+  });
 }

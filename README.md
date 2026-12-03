@@ -40,6 +40,8 @@ Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），�
 
 **方式一（推荐）：App 内配置** —— 右上角 ⚙️ → 关闭 Mock → 填写 Base URL / API Key / 模型名 → 点右上角「保存」生效，配置会本地持久化，重启 App 保留；直接返回不保存。输入框下方有脱敏摘要（`sk-a••••mnop`）便于确认。
 
+> 如果关闭了 Mock 但没填 Base URL / API Key，点发送会直接拦截并弹出「去设置」引导，不会把当前输入写成一条用户消息。
+
 **方式二：编译期注入** —— 通过 `--dart-define` 传入，作为 App 内配置的默认值/回退（Key 不写入代码）：
 
 ```bash
@@ -122,7 +124,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 88 个通过）
+flutter test                            # 全部测试（当前 89 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
