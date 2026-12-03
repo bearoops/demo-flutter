@@ -21,6 +21,7 @@
 - ✅ **切后台恢复（D7）**：切后台把流式快照（partial / 重试次数）落盘，回前台自动用 partial 重新发起续传；进程被杀后冷启动会询问是否从快照继续
 - ✅ **会话持久化（D8）**：移动端 / 桌面端用 SQLite（`sqflite`）落盘，**杀进程重启后历史仍在**；Web 回退 SharedPreferences；存储层抽象可替换，首次启动自动迁移旧数据
 - ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
+- ✅ **中英双语**：设置页顶部可切换中文 / English，主界面、设置、历史、错误态与 Mock 回复同步切换
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
 - ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；自动滚动到底部
 - ⚠️ **双端**：代码无平台依赖 + Web 构建通过；iOS 真机/Android 需用户环境验证（见 D10 文档）
@@ -87,6 +88,7 @@ flutter run \
 | 流式渲染 | `StreamController` + `StreamBuilder` |
 | Markdown | `flutter_markdown`，代码块 / 回复一键复制 |
 | 持久化 | `sqflite` SQLite（会话 / 草稿），`shared_preferences`（API 配置 + Web 回退） |
+| 国际化 | 轻量 `AppStrings` + `InheritedWidget`，设置页一键切中英 |
 | 平台 | iOS 模拟器为主，Android 双端验证（D10）；Web 构建通过但固定 Mock |
 
 ## 项目结构
@@ -97,6 +99,7 @@ lib/
 ├── chat_context.dart  # P0-1：历史消息组装 + system prompt + 上下文裁剪
 ├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
 ├── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
+├── l10n.dart          # 中英双语文案 + InheritedWidget
 ├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
 ├── session_store.dart # D8：会话 / 草稿存储抽象与数据模型
 ├── sqlite_session_store.dart # SQLite 实现（移动端 / 桌面端）
@@ -132,7 +135,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 104 个通过）
+flutter test                            # 全部测试（当前 105 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

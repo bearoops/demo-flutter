@@ -195,12 +195,14 @@ class FailingMockClient implements SseChatClient {
   final FailureKind kind;
   final Duration delay;
   final void Function(TokenUsage usage)? onUsage;
+  final String Function(String prompt)? replyBuilder;
   int _calls = 0;
 
   FailingMockClient({
     required this.kind,
     this.delay = const Duration(milliseconds: 40),
     this.onUsage,
+    this.replyBuilder,
   });
 
   @override
@@ -208,7 +210,8 @@ class FailingMockClient implements SseChatClient {
     // 只在第一次调用时给半截内容。自动重试时不再重复 yield，
     // 否则 D9 演示里同一句话会被追加多次，看起来像内容重复。
     if (_calls++ == 0) {
-      const partial = '这是一段先生成的内容，随后触发错误态。';
+      final partial = replyBuilder?.call('') ??
+          '这是一段先生成的内容，随后触发错误态。';
       yield partial;
       onUsage?.call(TokenUsage(
         promptTokens: 0,

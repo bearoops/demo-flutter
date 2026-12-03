@@ -96,11 +96,15 @@ class RetryingSseClient implements SseChatClient {
   /// 测试或特殊业务可以覆盖（例如只对网络错误重试）。
   final bool Function(Object error) shouldRetry;
 
+  /// 续传指令（可本地化）。
+  final String resumePrompt;
+
   RetryingSseClient({
     required this.inner,
     this.config = const RetryConfig(),
     this.onRetry,
     this.shouldRetry = defaultShouldRetry,
+    this.resumePrompt = defaultResumePrompt,
   });
 
   @override
@@ -169,7 +173,7 @@ class RetryingSseClient implements SseChatClient {
   }
 
   /// 续传指令（公开常量，Mock 用它识别续传场景）。
-  static const String resumePrompt =
+  static const String defaultResumePrompt =
       '（上一条回复因网络中断，请从中断处继续，不要重复已生成的内容。）';
 }
 
@@ -198,6 +202,8 @@ class FlakyMockSseClient implements SseChatClient {
   final int failCount; // 总共断网几次
   final Duration chunkDelay;
   final void Function(TokenUsage usage)? onUsage;
+  final String Function(String prompt)? replyBuilder;
+  final String resumePrompt;
   int _streamCount = 0;
 
   FlakyMockSseClient({
@@ -205,16 +211,18 @@ class FlakyMockSseClient implements SseChatClient {
     this.failCount = 1,
     this.chunkDelay = const Duration(milliseconds: 50),
     this.onUsage,
+    this.replyBuilder,
+    this.resumePrompt = RetryingSseClient.defaultResumePrompt,
   });
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     final streamIndex = _streamCount++;
     final isResume = messages.any(
-      (m) => m['content'] == RetryingSseClient.resumePrompt,
+      (m) => m['content'] == resumePrompt,
     );
 
-    final allChunks = _chunks('');
+    final allChunks = _chunks(replyBuilder?.call('') ?? _reply);
     final chunks = isResume ? allChunks.sublist(_safeResumeIndex) : allChunks;
 
     for (var i = 0; i < chunks.length; i++) {
@@ -231,8 +239,8 @@ class FlakyMockSseClient implements SseChatClient {
 
     onUsage?.call(TokenUsage(
       promptTokens: 0,
-      completionTokens: _reply.length,
-      totalTokens: _reply.length,
+      completionTokens: (replyBuilder?.call('') ?? _reply).length,
+      totalTokens: (replyBuilder?.call('') ?? _reply).length,
       estimated: true,
     ));
   }
@@ -244,10 +252,10 @@ class FlakyMockSseClient implements SseChatClient {
       '即使中途网络断开，已收到的内容也会保留，'
       '重连后从中断处继续生成，不会让用户看到的内容丢失。';
 
-  List<String> _chunks(String prompt) {
+  List<String> _chunks(String reply) {
     final chunks = <String>[];
     final buffer = StringBuffer();
-    for (final rune in _reply.runes) {
+    for (final rune in reply.runes) {
       buffer.writeCharCode(rune);
       if (buffer.length >= 3) {
         chunks.add(buffer.toString());

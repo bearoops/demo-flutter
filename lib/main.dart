@@ -9,6 +9,7 @@ import 'chat_context.dart';
 import 'error_boundary.dart';
 import 'failure_view.dart';
 import 'history_page.dart';
+import 'l10n.dart';
 import 'lifecycle.dart';
 import 'message_list.dart';
 import 'retry_client.dart';
@@ -21,18 +22,32 @@ void main() {
   runApp(const MyApp());
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends StatefulWidget {
   const MyApp({super.key});
 
   @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  bool _english = false;
+
+  void _setLanguage(bool english) => setState(() => _english = english);
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: '流式 AI 对话',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
-        useMaterial3: true,
+    final strings = AppStrings(isEnglish: _english);
+    return AppL10n(
+      strings: strings,
+      onLanguageChanged: _setLanguage,
+      child: MaterialApp(
+        title: strings.appTitle,
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+          useMaterial3: true,
+        ),
+        home: const ChatPage(),
       ),
-      home: const ChatPage(),
     );
   }
 }
@@ -114,7 +129,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           // 旧连接可能仍在后台存活，先取消再由 _send 发起新请求。
           _subscription?.cancel();
           _subscription = null;
-          _controller.text = '请从中断处继续';
+          _controller.text = AppL10n.of(context).resumeUserPrompt;
           unawaited(_send(resumePartial: snapshot.partialContent));
         }
       },
@@ -150,9 +165,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
       // D7：进程被杀前的流式快照，冷启动时询问是否继续。
       if (draft != null && draft.canResume && mounted) {
+        final l10n = AppL10n.of(context);
         final resume = await _showDraftResumeDialog(draft);
         if (resume) {
-          _controller.text = '请从中断处继续';
+          _controller.text = l10n.resumeUserPrompt;
           unawaited(_send(resumePartial: draft.partialContent));
         } else {
           await _store!.clearDraft();
@@ -216,6 +232,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _send({String? resumePartial}) async {
+    final l10n = AppL10n.of(context);
     final prompt = _controller.text.trim();
     if (prompt.isEmpty || _isStreaming) return;
 
@@ -268,6 +285,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       base = FailingMockClient(
         kind: _settings.simulateFailure!,
         onUsage: onUsage,
+        replyBuilder: (_) => l10n.failingPartial,
       );
     } else if (useMock) {
       final delay = Duration(milliseconds: _settings.chunkDelayMs);
@@ -277,8 +295,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               failCount: 1,
               chunkDelay: delay,
               onUsage: onUsage,
+              replyBuilder: (_) => l10n.flakyReply,
+              resumePrompt: l10n.resumePrompt,
             )
-          : MockSseClient(chunkDelay: delay, onUsage: onUsage);
+          : MockSseClient(
+              chunkDelay: delay,
+              onUsage: onUsage,
+              replyBuilder: l10n.mockReply,
+            );
     } else {
       final api = _settings.apiConfig;
       base = LlmSseClient(
@@ -292,6 +316,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // D6：包一层重试客户端
     final SseChatClient client = RetryingSseClient(
       inner: base,
+      resumePrompt: l10n.resumePrompt,
       onRetry: (event) {
         _retryAttempt = event.attempt; // D7：快照记录当前重试次数
         _appendLog('🔄 ${event.toString()}');
@@ -359,7 +384,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               if (_output.isNotEmpty) {
                 _messages.add(StoredMessage(
                   role: 'assistant',
-                  content: '[生成中断] ${_output.toString()}',
+                  content: '${l10n.interruptedPrefix}${_output.toString()}',
                   timestamp: DateTime.now(),
                   usage: _currentUsage,
                 ));
@@ -390,7 +415,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (_output.isNotEmpty) {
       _messages.add(StoredMessage(
         role: 'assistant',
-        content: '[已停止] ${_output.toString()}',
+        content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
         timestamp: DateTime.now(),
       ));
       unawaited(_persist());
@@ -411,14 +436,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // P0-3：错误时落盘的「[生成中断] + 半截内容」只是给用户看的快照；
     // 重试成功后会用一条完整回复替代它，避免同一段内容出现两份。
     if (partial.isNotEmpty) {
+      final prefix = AppL10n.of(context).interruptedPrefix;
       _messages.removeWhere(
-        (m) => m.role == 'assistant' && m.content == '[生成中断] $partial',
+        (m) => m.role == 'assistant' && m.content == '$prefix$partial',
       );
       unawaited(_persist());
     }
 
     _failure = null;
-    _controller.text = '请从中断处继续';
+    _controller.text = AppL10n.of(context).resumeUserPrompt;
     _send(resumePartial: partial);
   }
 
@@ -431,7 +457,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _settings.simulateDrop = false;
       _failure = null;
     });
-    _controller.text = '降级后继续生成';
+    _controller.text = AppL10n.of(context).fallbackUserPrompt;
     _send();
   }
 
@@ -503,23 +529,25 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 冷启动时发现落盘的流式快照，询问是否续传。
   Future<bool> _showDraftResumeDialog(StoredDraft draft) async {
+    final l10n = AppL10n.of(context);
     final resume = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('恢复上次未完成的输出？'),
+        title: Text(l10n.resumeDraftTitle),
         content: Text(
-          '发现 ${draft.partialContent.length} 字符未完成的回复，'
-          '保存于 ${draft.savedAt.toLocal().toString().substring(0, 16).replaceFirst('T', ' ')}。'
-          '是否从中断处继续？',
+          l10n.resumeDraftBody(
+            draft.partialContent.length,
+            draft.savedAt.toLocal().toString().substring(0, 16).replaceFirst('T', ' '),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('丢弃'),
+            child: Text(l10n.discard),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('继续'),
+            child: Text(l10n.resume),
           ),
         ],
       ),
@@ -529,22 +557,20 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 真实 API 配置缺失时，拦截发送并引导用户去设置页。
   Future<void> _showApiConfigRequired() async {
+    final l10n = AppL10n.of(context);
     final goSettings = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('需要配置真实 API'),
-        content: const Text(
-          '当前已关闭 Mock，但还没有填写 Base URL 或 API Key。'
-          '请先到设置页填写，或重新打开 Mock 模式。',
-        ),
+        title: Text(l10n.needApiTitle),
+        content: Text(l10n.needApiBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
+            child: Text(l10n.cancel),
           ),
           ElevatedButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('去设置'),
+            child: Text(l10n.goSettings),
           ),
         ],
       ),
@@ -582,27 +608,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppL10n.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          '流式 AI 对话',
+        title: Text(
+          l10n.appTitle,
           overflow: TextOverflow.ellipsis,
         ),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
             icon: const Icon(Icons.add_comment_outlined),
-            tooltip: '新对话',
+            tooltip: l10n.newChat,
             onPressed: _isStreaming ? null : _startNewChat,
           ),
           IconButton(
             icon: const Icon(Icons.history),
-            tooltip: '历史会话',
+            tooltip: l10n.history,
             onPressed: _isStreaming ? null : _openHistory,
           ),
           IconButton(
             icon: const Icon(Icons.settings),
-            tooltip: '演示设置',
+            tooltip: l10n.settings,
             onPressed: _openSettings,
           ),
         ],
@@ -629,13 +656,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   const SizedBox(width: 4),
                   Text(
                     kIsWeb
-                        ? 'Web · Mock 模式'
-                        : (_settings.useMock ? 'Mock 模式' : '真实 API'),
+                        ? l10n.webMockMode
+                        : (_settings.useMock ? l10n.mockMode : l10n.realApi),
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   const Spacer(),
                   Text(
-                    '${_messages.length} 条消息',
+                    l10n.messagesCount(_messages.length),
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                 ],
@@ -644,9 +671,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             const SizedBox(height: 12),
             TextField(
               controller: _controller,
-              decoration: const InputDecoration(
-                hintText: '输入一句话，观察逐字输出',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                hintText: l10n.inputHint,
+                border: const OutlineInputBorder(),
               ),
               onSubmitted: (_) => _send(),
             ),
@@ -656,13 +683,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 ElevatedButton.icon(
                   onPressed: _isStreaming ? null : _send,
                   icon: const Icon(Icons.send),
-                  label: const Text('发送'),
+                  label: Text(l10n.send),
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _isStreaming ? _stop : null,
                   icon: const Icon(Icons.stop),
-                  label: const Text('停止'),
+                  label: Text(l10n.stop),
                 ),
               ],
             ),
@@ -670,16 +697,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             if (_failure != null)
               FailureView(
                 failure: _failure!,
+                strings: l10n,
                 onRetry: _retryFromFailure,
                 onFallback: _fallbackToMock,
               ),
             const SizedBox(height: 16),
             Row(
               children: [
-                Text('对话（${_messages.length} 条）：',
+                Text(l10n.conversationTitle(_messages.length),
                     style: Theme.of(context).textTheme.titleSmall),
                 const Spacer(),
-                const Text('长列表懒加载', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(l10n.lazyList,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
               ],
             ),
             Expanded(
@@ -700,7 +729,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ),
             ),
             const SizedBox(height: 12),
-            Text('解析日志（每个 chunk）：',
+            Text(l10n.parseLogTitle,
                 style: Theme.of(context).textTheme.titleSmall),
             Expanded(
               flex: 2,

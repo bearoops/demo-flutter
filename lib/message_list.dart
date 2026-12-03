@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'l10n.dart';
 import 'session_store.dart';
 
 /// 复制文本回调。注入到测试里可以断言复制内容，避免依赖平台剪贴板。
@@ -48,8 +49,11 @@ class MessageList extends StatelessWidget {
     final itemCount = messages.length + (isStreaming ? 1 : 0);
 
     if (itemCount == 0) {
-      return const Center(
-        child: Text('（等待输入…）', style: TextStyle(fontSize: 16)),
+      return Center(
+        child: Text(
+          AppL10n.of(context).waiting,
+          style: const TextStyle(fontSize: 16),
+        ),
       );
     }
 
@@ -87,8 +91,8 @@ class _MessageBubble extends StatelessWidget {
       await (onCopy ?? defaultCopyText)(text);
       if (context.mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('已复制'),
+          SnackBar(
+            content: Text(AppL10n.of(context).copied),
             duration: Duration(seconds: 1),
           ),
         );
@@ -151,7 +155,7 @@ class _MessageBubble extends StatelessWidget {
                 heightFactor: 0.75,
                 child: IconButton(
                   icon: const Icon(Icons.copy, size: 16),
-                  tooltip: '复制回复',
+                  tooltip: AppL10n.of(context).copyReply,
                   visualDensity: VisualDensity.compact,
                   onPressed: () => _copy(context),
                 ),
@@ -184,7 +188,7 @@ class _StreamingBubble extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
         ),
         child: Text(
-          text.isEmpty ? '生成中…' : '$text▍',
+          text.isEmpty ? AppL10n.of(context).generating : '$text▍',
           style: const TextStyle(fontSize: 15),
         ),
       ),

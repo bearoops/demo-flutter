@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api_config.dart';
 import 'error_boundary.dart';
+import 'l10n.dart';
 
 /// 演示配置（主页面与设置页共享同一个实例）。
 class DemoSettings {
@@ -98,15 +99,16 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final isWeb = kIsWeb;
+    final l10n = AppL10n.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('演示设置'),
+        title: Text(l10n.settingsTitle),
         // 返回键 / 系统返回都只退出，不保存；保存必须显式点右上角按钮。
         actions: [
           TextButton.icon(
             onPressed: _saveAndPop,
             icon: const Icon(Icons.save, size: 18),
-            label: const Text('保存'),
+            label: Text(l10n.save),
           ),
         ],
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
@@ -114,51 +116,58 @@ class _SettingsPageState extends State<SettingsPage> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          _SectionTitle('数据来源'),
+          _SectionTitle(l10n.language),
           SwitchListTile(
-            title: const Text('Mock 模式'),
+            title: Text(l10n.english),
+            subtitle: Text(l10n.isEnglish ? l10n.english : l10n.chinese),
+            value: l10n.isEnglish,
+            onChanged: (v) =>
+                AppL10n.widgetOf(context).onLanguageChanged?.call(v),
+          ),
+          const Divider(height: 24),
+
+          _SectionTitle(l10n.dataSources),
+          SwitchListTile(
+            title: Text(l10n.mockMode),
             subtitle: Text(isWeb
-                ? 'Web 端仅支持 Mock：浏览器没有 dart:io HttpClient，也不在页面里暴露 API Key'
-                : (_local.useMock
-                    ? '本地逐字推送，无需 API Key'
-                    : '真实 API：${_local.apiConfig.baseUrl.isEmpty ? '未配置' : _local.apiConfig.baseUrl}')),
+                ? l10n.webMockOnly
+                : l10n.mockSubtitle(_local.useMock)),
             value: isWeb ? true : _local.useMock,
             // Web 端锁定为 Mock，不允许切到真实 API。
             onChanged: isWeb ? null : (v) => setState(() => _local.useMock = v),
           ),
           if (isWeb)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
               child: Text(
-                '需要演示真实大模型请求，请在 iOS / Android 上运行。',
+                l10n.webRealApiHint,
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
             ),
 
           const Divider(height: 24),
 
-          _SectionTitle('故障演示'),
+          _SectionTitle(l10n.failureDemo),
           SwitchListTile(
-            title: const Text('模拟断流（D6）'),
-            subtitle: const Text('第 3 个 chunk 处断网，验证重试续传'),
+            title: Text(l10n.simulateDrop),
+            subtitle: Text(l10n.simulateDropHint),
             value: _local.simulateDrop,
             onChanged: (v) => setState(() => _local.simulateDrop = v),
           ),
           ListTile(
-            title: const Text('模拟错误类型（D9）'),
-            subtitle: Text(_local.simulateFailure?.name ?? '不模拟'),
+            title: Text(l10n.simulateFailure),
+            subtitle: Text(_local.simulateFailure?.name ?? l10n.none),
             trailing: const Icon(Icons.arrow_drop_down),
             onTap: () => _pickFailure(context),
           ),
           const Divider(height: 24),
 
-          _SectionTitle('输出节奏'),
+          _SectionTitle(l10n.outputRhythm),
           ListTile(
             leading: const Icon(Icons.slow_motion_video_outlined),
-            title: const Text('输出延时（D7 切后台演示）'),
+            title: Text(l10n.outputDelay),
             subtitle: Text(
-              '每 ${_local.chunkDelayMs}ms 推送一段 · '
-              '${_delayHint(_local.chunkDelayMs)}',
+              l10n.delaySummary(_local.chunkDelayMs),
             ),
           ),
           Slider(
@@ -173,27 +182,26 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: const [
-                Text('30ms 快', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                Text('800ms 慢', style: TextStyle(fontSize: 11, color: Colors.grey)),
+              children: [
+                Text(l10n.fast, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(l10n.slow, style: const TextStyle(fontSize: 11, color: Colors.grey)),
               ],
             ),
           ),
-          const Padding(
+          Padding(
             padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             child: Text(
-              '提示：调大延时后发送一条消息，趁逐字输出时用系统手势真机切后台，'
-              '再切回即可验证状态恢复。',
+              l10n.backgroundHint,
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
           ),
 
           const Divider(height: 24),
 
-          _SectionTitle('数据管理'),
+          _SectionTitle(l10n.dataManagement),
           ListTile(
-            title: const Text('清空历史会话（D8）'),
-            subtitle: Text('当前 ${widget.messageCount} 条消息'),
+            title: Text(l10n.clearHistory),
+            subtitle: Text(l10n.currentMessages(widget.messageCount)),
             leading: const Icon(Icons.delete_outline),
             onTap: () {
               widget.onClearHistory();
@@ -203,14 +211,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
           const Divider(height: 24),
 
-          _SectionTitle('真实 API 配置'),
+          _SectionTitle(l10n.realApiConfig),
           if (isWeb)
-            const Padding(
+            Padding(
               padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Text(
-                'Web 端不提供真实 API 配置。浏览器环境没有 dart:io HttpClient，'
-                '直连还会遇到 CORS 与 Key 暴露问题；请改用 Mock，'
-                '或在 iOS / Android 上运行真实 API 演示。',
+                l10n.webConfigNotice,
                 style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
             )
@@ -219,8 +225,8 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
                 controller: _baseUrlController,
-                decoration: const InputDecoration(
-                  labelText: 'Base URL',
+                decoration: InputDecoration(
+                  labelText: l10n.baseUrl,
                   hintText: 'https://open.bigmodel.cn/api/paas/v4',
                   isDense: true,
                   border: OutlineInputBorder(),
@@ -233,9 +239,9 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
                 controller: _apiKeyController,
-                decoration: const InputDecoration(
-                  labelText: 'API Key',
-                  hintText: '填入你的 API Key',
+                decoration: InputDecoration(
+                  labelText: l10n.apiKey,
+                  hintText: 'sk-...',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
@@ -248,8 +254,8 @@ class _SettingsPageState extends State<SettingsPage> {
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
                 controller: _modelController,
-                decoration: const InputDecoration(
-                  labelText: '模型名',
+                decoration: InputDecoration(
+                  labelText: l10n.modelName,
                   hintText: 'glm-4-flash',
                   isDense: true,
                   border: OutlineInputBorder(),
@@ -260,7 +266,7 @@ class _SettingsPageState extends State<SettingsPage> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
-                '当前 Key：${ApiConfig(apiKey: _apiKeyController.text).maskedKey}',
+                l10n.currentKey(ApiConfig(apiKey: _apiKeyController.text).maskedKey),
                 style: const TextStyle(fontSize: 11, color: Colors.grey),
               ),
             ),
@@ -277,37 +283,32 @@ class _SettingsPageState extends State<SettingsPage> {
 
           const Divider(height: 24),
 
-          _SectionTitle('运行状态'),
-          _StatusTile('会话持久化', widget.storeReady ? '已启用' : '初始化中…'),
-          if (widget.retryStatus != null) _StatusTile('断流重试', widget.retryStatus!),
-          if (widget.lifecycleStatus != null) _StatusTile('生命周期', widget.lifecycleStatus!),
+          _SectionTitle(l10n.runStatus),
+          _StatusTile(l10n.sessionStore, widget.storeReady ? l10n.storeReady : l10n.storeInitializing),
+          if (widget.retryStatus != null) _StatusTile(l10n.retryStatus, widget.retryStatus!),
+          if (widget.lifecycleStatus != null) _StatusTile(l10n.lifecycleStatus, widget.lifecycleStatus!),
 
           const SizedBox(height: 24),
-          const Text(
-            '提示：修改配置后返回对话页即可生效。',
-            style: TextStyle(fontSize: 12, color: Colors.grey),
+          Text(
+            l10n.settingsTip,
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
           ),
         ],
       ),
     );
   }
 
-  /// 给用户一个直观的引导：多慢才够时间切后台。
-  String _delayHint(int ms) {
-    if (ms < 100) return '适合快速演示';
-    if (ms < 250) return '可在输出中切后台';
-    return '慢速，方便切后台观察';
-  }
 
   Future<void> _pickFailure(BuildContext context) async {
+    final l10n = AppL10n.of(context);
     final result = await showDialog<FailureKind?>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('选择错误类型'),
+        title: Text(l10n.chooseFailure),
         children: [
           SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop(null),
-            child: const Text('不模拟'),
+            child: Text(l10n.none),
           ),
           ...FailureKind.values.map(
             (k) => SimpleDialogOption(

@@ -304,16 +304,18 @@ class LlmSseClient implements SseChatClient {
 class MockSseClient implements SseChatClient {
   final Duration chunkDelay;
   final void Function(TokenUsage usage)? onUsage;
+  final String Function(String prompt)? replyBuilder;
 
   MockSseClient({
     this.chunkDelay = const Duration(milliseconds: 60),
     this.onUsage,
+    this.replyBuilder,
   });
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     final prompt = messages.last['content'] ?? '';
-    final reply = _mockReply(prompt);
+    final reply = replyBuilder?.call(prompt) ?? _mockReply(prompt);
     final chunks = _splitChunks(reply, 2);
     for (final chunk in chunks) {
       await Future<void>.delayed(chunkDelay);

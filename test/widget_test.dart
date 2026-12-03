@@ -50,6 +50,11 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
     final slider = find.byType(ui.Slider);
+    await tester.scrollUntilVisible(
+      slider,
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
     await tester.tap(slider, warnIfMissed: false);
     await tester.drag(slider, const Offset(300, 0));
     await tester.tap(find.text('保存'));
@@ -73,6 +78,10 @@ void main() {
   });
 
   testWidgets('点击设置图标进入二级页面，次要配置都在那里', (WidgetTester tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const MyApp());
 
     await tester.tap(find.byIcon(ui.Icons.settings));
@@ -110,8 +119,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final switches = find.byType(ui.SwitchListTile);
-    expect(switches, findsNWidgets(2)); // Mock 模式 + 模拟断流
-    await tester.tap(switches.first); // 关掉 Mock
+    expect(switches, findsNWidgets(3)); // 语言 + Mock 模式 + 模拟断流
+    await tester.tap(switches.at(1)); // 关掉 Mock
     await tester.pumpAndSettle();
 
     // 保存按钮写回配置
@@ -122,6 +131,10 @@ void main() {
   });
 
   testWidgets('设置页可调整输出延时，设置页内即时生效', (WidgetTester tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
@@ -131,6 +144,11 @@ void main() {
 
     // 拖动滑块到最右（800ms）
     final slider = find.byType(ui.Slider);
+    await tester.scrollUntilVisible(
+      slider,
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
     await tester.tap(slider, warnIfMissed: false);
     await tester.drag(slider, const Offset(300, 0));
     await tester.pumpAndSettle();
@@ -142,6 +160,10 @@ void main() {
   });
 
   testWidgets('设置页可填写真实 API 配置，脱敏摘要即时更新', (WidgetTester tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
@@ -258,12 +280,28 @@ void main() {
     );
   });
 
+
+  testWidgets('设置页可切换英文界面', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byType(ui.SwitchListTile).first); // English
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Streaming AI Chat'), findsOneWidget);
+    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Mock mode'), findsOneWidget);
+  });
+
   testWidgets('设置页返回不保存，只有点保存才生效', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(ui.SwitchListTile).first); // 关掉 Mock
+    await tester.tap(find.byType(ui.SwitchListTile).at(1)); // 关掉 Mock
     await tester.tap(find.byIcon(ui.Icons.arrow_back)); // 直接返回
     await tester.pumpAndSettle();
 
@@ -274,12 +312,12 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
     final switchWidget = tester.widget<ui.SwitchListTile>(
-      find.byType(ui.SwitchListTile).first,
+      find.byType(ui.SwitchListTile).at(1),
     );
     expect(switchWidget.value, isTrue, reason: '丢弃后开关应恢复为 true');
 
     // 再次修改并点保存，这次才生效。
-    await tester.tap(find.byType(ui.SwitchListTile).first);
+    await tester.tap(find.byType(ui.SwitchListTile).at(1));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('真实 API'), findsOneWidget,
@@ -423,7 +461,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(ui.SwitchListTile).first); // 关掉 Mock
+    await tester.tap(find.byType(ui.SwitchListTile).at(1)); // 关掉 Mock
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 

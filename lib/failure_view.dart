@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'error_boundary.dart';
+import 'l10n.dart';
 
 /// D9：错误态 UI 组件。
 ///
@@ -12,12 +13,14 @@ class FailureView extends StatefulWidget {
   final FailureState failure;
   final VoidCallback onRetry;
   final VoidCallback onFallback;
+  final AppStrings? strings;
 
   const FailureView({
     super.key,
     required this.failure,
     required this.onRetry,
     required this.onFallback,
+    this.strings,
   });
 
   @override
@@ -37,6 +40,36 @@ class _FailureViewState extends State<FailureView> {
         FailureKind.unknown => Icons.error_outline,
       };
 
+  static String _title(FailureKind kind, AppStrings s) => switch (kind) {
+        FailureKind.network => s.errNetwork,
+        FailureKind.rateLimit => s.errRateLimit,
+        FailureKind.auth => s.errAuth,
+        FailureKind.server => s.errServer,
+        FailureKind.contentPolicy => s.errContentPolicy,
+        FailureKind.unknown => s.errUnknown,
+      };
+
+  static String _suggestion(FailureKind kind, AppStrings s) => switch (kind) {
+        FailureKind.auth => s.isEnglish
+            ? 'Check the API key and base URL.'
+            : '检查 API Key 与接口地址配置',
+        FailureKind.contentPolicy => s.isEnglish
+            ? 'Rewrite the prompt; retrying the same text will fail again.'
+            : '改写输入内容后重试，原样重试仍会被拦截',
+        FailureKind.rateLimit => s.isEnglish
+            ? 'Wait a moment, or lower the request rate.'
+            : '稍等片刻再试，或降低请求频率',
+        FailureKind.server => s.isEnglish
+            ? 'Server issue, retry later.'
+            : '服务端问题，稍后重试',
+        FailureKind.network => s.isEnglish
+            ? 'Check the connection; received content is kept.'
+            : '检查网络后重试，已收到的内容会保留',
+        FailureKind.unknown => s.isEnglish
+            ? 'Retry, or switch to Mock mode.'
+            : '可重试，或切换到 Mock 模式',
+      };
+
   Color get _color => switch (widget.failure.kind) {
         FailureKind.auth || FailureKind.contentPolicy => Colors.orange.shade800,
         FailureKind.rateLimit || FailureKind.server => Colors.deepOrange.shade700,
@@ -47,6 +80,9 @@ class _FailureViewState extends State<FailureView> {
   @override
   Widget build(BuildContext context) {
     final f = widget.failure;
+    final strings = widget.strings;
+    final title = strings == null ? f.title : _title(f.kind, strings);
+    final suggestion = strings == null ? f.suggestion : _suggestion(f.kind, strings);
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(12),
@@ -64,7 +100,7 @@ class _FailureViewState extends State<FailureView> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  f.title,
+                  title,
                   style: TextStyle(
                     color: _color,
                     fontWeight: FontWeight.bold,
@@ -75,7 +111,7 @@ class _FailureViewState extends State<FailureView> {
             ],
           ),
           const SizedBox(height: 6),
-          Text(f.suggestion, style: const TextStyle(fontSize: 13)),
+          Text(suggestion, style: const TextStyle(fontSize: 13)),
           const SizedBox(height: 8),
 
           // 恢复动作按钮
@@ -85,7 +121,7 @@ class _FailureViewState extends State<FailureView> {
                 ElevatedButton.icon(
                   onPressed: widget.onRetry,
                   icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('重试'),
+                  label: Text(strings?.failureRetry ?? '重试'),
                   style: ElevatedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
@@ -95,7 +131,7 @@ class _FailureViewState extends State<FailureView> {
                 OutlinedButton.icon(
                   onPressed: widget.onFallback,
                   icon: const Icon(Icons.science_outlined, size: 16),
-                  label: const Text('Mock 降级'),
+                  label: Text(strings?.failureFallback ?? 'Mock 降级'),
                   style: OutlinedButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
@@ -116,7 +152,7 @@ class _FailureViewState extends State<FailureView> {
                     size: 16,
                   ),
                   Text(
-                    '已保留的半截内容（${f.partialContent!.length} 字符）',
+                    '${strings?.failurePartial ?? '已保留的半截内容'}（${f.partialContent!.length}）',
                     style: const TextStyle(fontSize: 12),
                   ),
                 ],

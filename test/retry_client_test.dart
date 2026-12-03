@@ -108,7 +108,7 @@ void main() {
         reason: '重试应把已收内容作为 assistant 消息回传',
       );
       expect(
-        secondCall.any((m) => m['content'] == RetryingSseClient.resumePrompt),
+        secondCall.any((m) => m['content'] == RetryingSseClient.defaultResumePrompt),
         isTrue,
         reason: '重试应包含续传指令',
       );

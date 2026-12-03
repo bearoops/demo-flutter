@@ -80,7 +80,12 @@ List<Map<String, String>> insertResumeContext(
 
 /// 去掉 UI 层加在内容前面的状态标记，模型只需要正文。
 String _stripStatusPrefix(String content) {
-  const prefixes = ['[生成中断] ', '[已停止] '];
+  const prefixes = [
+    '[生成中断] ',
+    '[已停止] ',
+    '[Interrupted] ',
+    '[Stopped] ',
+  ];
   for (final prefix in prefixes) {
     if (content.startsWith(prefix)) {
       return content.substring(prefix.length);
