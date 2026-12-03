@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'error_boundary.dart';
 import 'failure_view.dart';
 import 'lifecycle.dart';
+import 'message_list.dart';
 import 'retry_client.dart';
 import 'session_store.dart';
 import 'sse_client.dart';
@@ -42,6 +43,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _output = StringBuffer();
   final _log = <String>[];
+  final _scrollController = ScrollController(); // D10：长列表滚动控制
 
   StreamSubscription<String>? _subscription;
   bool _isStreaming = false;
@@ -159,6 +161,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _subscription?.cancel();
     _controller.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
@@ -225,6 +228,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _output.write(delta);
               _appendLog('delta: ${_truncate(delta)}');
               setState(() {});
+              // D10：流式输出时自动滚到底部
+              if (_scrollController.hasClients) {
+                _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+              }
             },
             onDone: () {
               // D8：保存 assistant 回复
@@ -489,20 +496,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 onFallback: _fallbackToMock,
               ),
             const SizedBox(height: 16),
-            Text('输出：', style: Theme.of(context).textTheme.titleSmall),
+            Row(
+              children: [
+                Text('对话（${_messages.length} 条）：',
+                    style: Theme.of(context).textTheme.titleSmall),
+                const Spacer(),
+                const Text('长列表懒加载', style: TextStyle(fontSize: 11, color: Colors.grey)),
+              ],
+            ),
             Expanded(
               flex: 3,
               child: Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   border: Border.all(color: Colors.grey.shade300),
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: SingleChildScrollView(
-                  child: Text(
-                    _output.isEmpty ? '（等待输入…）' : _output.toString(),
-                    style: const TextStyle(fontSize: 16),
-                  ),
+                // D10：ListView.builder 懒加载，替代 SingleChildScrollView
+                child: MessageList(
+                  messages: _messages,
+                  streamingText: _output.toString(),
+                  isStreaming: _isStreaming,
+                  controller: _scrollController,
                 ),
               ),
             ),

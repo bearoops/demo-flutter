@@ -1,0 +1,105 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' as ui;
+import 'package:demo_flutter/message_list.dart';
+import 'package:demo_flutter/session_store.dart';
+
+void main() {
+  List<StoredMessage> makeMessages(int count) => List.generate(
+        count,
+        (i) => StoredMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          content: '消息 $i',
+          timestamp: DateTime.now(),
+        ),
+      );
+
+  ui.Widget buildApp(List<StoredMessage> messages) => ui.MaterialApp(
+        home: ui.Scaffold(
+          body: ui.SizedBox(
+            height: 400, // 固定视口，模拟手机屏幕
+            child: MessageList(
+              messages: messages,
+              streamingText: '',
+              isStreaming: false,
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('渲染 500 条消息不崩溃', (tester) async {
+    await tester.pumpWidget(buildApp(makeMessages(500)));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(MessageList), findsOneWidget);
+  });
+
+  testWidgets('关键：懒加载 —— 只构建视口内的消息，不全量构建', (tester) async {
+    // 500 条消息，每条约 40px，视口 400px → 只应构建约 10-20 条
+    await tester.pumpWidget(buildApp(makeMessages(500)));
+
+    // 前几条可见
+    expect(find.text('消息 0'), findsOneWidget);
+    expect(find.text('消息 1'), findsOneWidget);
+
+    // 第 400 条在视口外 —— ListView.builder 不应构建它
+    expect(find.text('消息 400'), findsNothing,
+        reason: '懒加载生效：视口外的消息不在 widget 树中');
+
+    // ListView.builder 只挂载可见项，断言总 Text widget 数远小于 500
+    final allTexts = find.byType(ui.Text);
+    expect(allTexts.evaluate().length, lessThan(60),
+        reason: '只构建可见区域的 widget，证明懒加载生效');
+  });
+
+  testWidgets('流式消息作为最后一项显示', (tester) async {
+    await tester.pumpWidget(ui.MaterialApp(
+      home: ui.Scaffold(
+        body: ui.SizedBox(
+          height: 400,
+          child: MessageList(
+            messages: [makeMessages(2).first],
+            streamingText: '正在生成的内容▍',
+            isStreaming: true,
+          ),
+        ),
+      ),
+    ));
+
+    expect(find.textContaining('正在生成的内容'), findsOneWidget);
+  });
+
+  testWidgets('空列表显示占位符', (tester) async {
+    await tester.pumpWidget(buildApp([]));
+    expect(find.text('（等待输入…）'), findsOneWidget);
+  });
+
+  testWidgets('滚动到末尾能加载后面的消息', (tester) async {
+    final controller = ui.ScrollController();
+    await tester.pumpWidget(ui.MaterialApp(
+      home: ui.Scaffold(
+        body: ui.SizedBox(
+          height: 400,
+          child: MessageList(
+            messages: makeMessages(500),
+            streamingText: '',
+            isStreaming: false,
+            controller: controller,
+          ),
+        ),
+      ),
+    ));
+
+    await tester.pumpAndSettle();
+
+    // 初始时最后一条不存在（视口外）
+    expect(find.text('消息 499'), findsNothing);
+
+    // 跳到列表末尾
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+
+    // 末尾消息应被构建
+    expect(find.text('消息 499'), findsOneWidget,
+        reason: '滚动到末尾时才构建末尾消息，这正是懒加载');
+  });
+}

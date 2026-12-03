@@ -3,7 +3,8 @@
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
 > 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android。
 >
-> 进度：对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) 的 **D2（SSE 解析）**、**D6（断流重试）**、**D7（切后台恢复）**、**D8（会话持久化）**、**D9（失效边界）** 已完成，仅剩 D10（长列表 + 双端验证）。
+> 进度：**第 1 个月 Demo 全部任务已完成**（D2/D6/D7/D8/D9/D10）。对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)。
+> ⚠️ 双端验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。
 
 ---
 
@@ -17,7 +18,8 @@
 - ✅ **切后台恢复（D7）**：`WidgetsBindingObserver` 监听生命周期，切后台保存会话快照、回前台恢复；状态机纯 Dart 可单测；界面有一键模拟按钮
 - ✅ **会话持久化（D8）**：`shared_preferences` 落盘，**杀进程重启后历史仍在**；存储层抽象可替换；损坏数据容错
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
-- ⏳ 待实现：长列表优化 + 双端验证（D10）
+- ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；自动滚动到底部
+- ⚠️ **双端**：代码无平台依赖 + Web 构建通过；iOS 真机/Android 需用户环境验证（见 D10 文档）
 
 ## 快速开始
 
@@ -50,9 +52,9 @@ flutter run \
 3. 点「切后台(D7)」或真机切后台 → 回来，显示「已恢复 N 字符」（切后台恢复）✅
 4. **完全退出 App 再重启 → 上次对话自动恢复**（会话持久化）✅
 5. 用「模拟错误」下拉选 `rateLimit` 或 `auth` → 错误卡片区分「可重试」与「只能降级」，可展开半截内容（失效边界）✅
-6. 切到 Android 模拟器 → 同一份代码再演示一次（跨端）⏳
+6. 滚动长对话（500 条）→ 流畅懒加载；在 Web/iOS/Android 各跑一次（跨端）⚠️
 
-> ⏳ 仅剩第 6 步（D10）。当前可演示第 1–5 步。
+> ⚠️ 第 6 步的 Android/iOS 真机运行需你本地环境（SDK + 正常终端），代码层面已验证跨平台。前 5 步可直接演示。
 
 ## 技术栈
 
@@ -74,7 +76,8 @@ lib/
 ├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
 ├── session_store.dart # D8：会话持久化抽象 + SharedPrefs 实现
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
-└── failure_view.dart  # D9：错误态 UI 组件
+├── failure_view.dart  # D9：错误态 UI 组件
+└── message_list.dart  # D10：ListView.builder 长列表懒加载
 test/
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
 ├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
@@ -82,20 +85,22 @@ test/
 ├── session_store_test.dart # 9 个持久化测试（序列化/跨重启/容错）
 ├── error_boundary_test.dart # 10 个错误分类测试
 ├── failure_view_test.dart  # 4 个错误态 UI 测试
+├── message_list_test.dart  # 5 个长列表懒加载测试
 └── widget_test.dart      # UI 冒烟测试
 docs/
 ├── D2-SSE解析.md       # D2 设计决策与验收记录
 ├── D6-断流重试.md      # D6 设计决策与验收记录
 ├── D7-切后台恢复.md    # D7 设计决策与验收记录
 ├── D8-会话持久化.md    # D8 设计决策与验收记录
-└── D9-失效边界.md      # D9 设计决策与验收记录
+├── D9-失效边界.md      # D9 设计决策与验收记录
+└── D10-长列表与双端验证.md # D10 设计决策与验收记录
 ```
 
 ## 验证
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 45 个通过）
+flutter test                            # 全部测试（当前 50 个通过）
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
 flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
@@ -116,6 +121,7 @@ flutter test test/error_boundary_test.dart # 仅错误分类测试
 - [D7 切后台恢复实现说明](docs/D7-切后台恢复.md)
 - [D8 会话持久化实现说明](docs/D8-会话持久化.md)
 - [D9 失效边界实现说明](docs/D9-失效边界.md)
+- [D10 长列表与双端验证说明](docs/D10-长列表与双端验证.md)
 - [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)
 - [转岗计划 v2.0 · Flutter 学习路径](../../ios-career-upgrade/plans/转岗计划-AI客户端主线与出海副线.md)
 - [投递记录表](../../ios-career-upgrade/jobs/投递记录表.md)
