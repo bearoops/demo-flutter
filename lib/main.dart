@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'api_config.dart';
 import 'error_boundary.dart';
 import 'failure_view.dart';
 import 'lifecycle.dart';
@@ -66,13 +67,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   FailureState? _failure;
   static const FailureClassifier _classifier = FailureClassifier();
 
-  // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
+  // 真实 API 配置：编译期 dart-define 作为默认值，App 内设置页可覆盖并持久化。
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   //             --dart-define=LLM_API_KEY=xxx \
   //             --dart-define=LLM_MODEL=glm-4-flash
-  static const String _baseUrl = String.fromEnvironment('LLM_BASE_URL');
-  static const String _apiKey = String.fromEnvironment('LLM_API_KEY');
-  static const String _model = String.fromEnvironment('LLM_MODEL', defaultValue: 'glm-4-flash');
+  static const ApiConfig _defaultApiConfig = ApiConfig(
+    baseUrl: String.fromEnvironment('LLM_BASE_URL'),
+    apiKey: String.fromEnvironment('LLM_API_KEY'),
+    model: String.fromEnvironment('LLM_MODEL', defaultValue: 'glm-4-flash'),
+  );
+  ApiConfigStore? _apiConfigStore;
   static const RetryConfig _retryConfig = RetryConfig(
     maxRetries: 3,
     initialDelay: Duration(milliseconds: 400),
@@ -104,6 +108,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       _store = SharedPrefsSessionStore(prefs);
+
+      // 加载 App 内配置的 API（编译期 dart-define 作为默认值回退）
+      _apiConfigStore = ApiConfigStore(prefs);
+      final loadedApi = _apiConfigStore!.load(defaults: _defaultApiConfig);
+      _settings.apiConfig = loadedApi;
+
       final sessions = await _store!.loadAllSessions();
       if (sessions.isNotEmpty && mounted) {
         final latest = sessions.first;
@@ -208,7 +218,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             )
           : MockSseClient(chunkDelay: delay);
     } else {
-      base = LlmSseClient(baseUrl: _baseUrl, apiKey: _apiKey, model: _model);
+      final api = _settings.apiConfig;
+      base = LlmSseClient(
+        baseUrl: api.baseUrl,
+        apiKey: api.apiKey,
+        model: api.model,
+      );
     }
 
     // D6：包一层重试客户端
@@ -351,7 +366,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         builder: (_) => SettingsPage(
           settings: _settings,
           onClearHistory: _clearHistory,
-          baseUrl: _baseUrl,
           retryStatus: _retryStatus,
           lifecycleStatus: _lifecycleStatus,
           messageCount: _messages.length,
@@ -359,7 +373,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
     );
-    // 设置页可能改了配置，返回后刷新主页面
+    // 设置页可能改了配置：持久化 API 配置并刷新主页面
+    await _apiConfigStore?.save(_settings.apiConfig);
     if (mounted) setState(() {});
   }
 

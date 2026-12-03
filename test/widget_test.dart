@@ -86,6 +86,16 @@ void main() {
       scrollable: find.byType(ui.Scrollable).first,
     );
     expect(find.text('清空历史会话（D8）'), findsOneWidget);
+
+    // 真实 API 配置分区：继续往下滚
+    await tester.scrollUntilVisible(
+      find.text('模型名'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
+    expect(find.text('Base URL'), findsOneWidget);
+    expect(find.text('API Key'), findsOneWidget);
+    expect(find.text('模型名'), findsOneWidget);
   });
 
   testWidgets('设置页可切换 Mock 开关并返回主页面', (WidgetTester tester) async {
@@ -123,6 +133,45 @@ void main() {
     expect(find.textContaining('推送一段'), findsOneWidget);
     expect(find.textContaining('切后台观察'), findsOneWidget,
         reason: '大延时应提示适合切后台演示');
+  });
+
+  testWidgets('设置页可填写真实 API 配置，脱敏摘要即时更新', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+
+    // 滚到 API 配置区
+    await tester.scrollUntilVisible(
+      find.text('模型名'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
+
+    // 找到 API Key 输入框（obscureText=true 的那个）
+    final keyField = find.widgetWithText(ui.TextField, 'API Key');
+    expect(keyField, findsOneWidget);
+    await tester.enterText(keyField, 'sk-abcdefghijklmnop');
+    await tester.pumpAndSettle();
+
+    // 脱敏摘要应即时更新：前4 + 后4
+    expect(find.textContaining('sk-a••••mnop'), findsOneWidget,
+        reason: 'API Key 应脱敏显示');
+
+    // 返回后配置写回（通过重新打开设置页验证）
+    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('模型名'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
+    final keyFieldAgain = find.widgetWithText(ui.TextField, 'API Key');
+    expect(keyFieldAgain, findsOneWidget);
+    expect(tester.widget<ui.TextField>(keyFieldAgain).controller!.text,
+        'sk-abcdefghijklmnop',
+        reason: '返回后配置应写回并保留');
   });
 
   testWidgets('iPhone 16e 尺寸下主页面按钮不溢出', (WidgetTester tester) async {

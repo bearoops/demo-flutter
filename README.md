@@ -34,7 +34,9 @@ flutter run
 
 ### 接入真实大模型 API
 
-通过 `--dart-define` 传入配置（**Key 不写入代码**）：
+**方式一（推荐）：App 内配置** —— 右上角 ⚙️ → 关闭 Mock → 填写 Base URL / API Key / 模型名 → 返回即生效，配置会本地持久化，重启 App 保留。输入框下方有脱敏摘要（`sk-a••••mnop`）便于确认。
+
+**方式二：编译期注入** —— 通过 `--dart-define` 传入，作为 App 内配置的默认值/回退（Key 不写入代码）：
 
 ```bash
 flutter run \
@@ -43,12 +45,14 @@ flutter run \
   --dart-define=LLM_MODEL=glm-4-flash
 ```
 
-兼容任何 OpenAI 格式的流式接口（智谱 GLM / DeepSeek / OpenAI 等），只需改 `LLM_BASE_URL` 和 `LLM_MODEL`。
+兼容任何 OpenAI 格式的流式接口（智谱 GLM / DeepSeek / OpenAI 等）。
+
+> ⚠️ **安全权衡**：Demo 用 `shared_preferences` 明文存配置，方便演示跨重启恢复；真实生产 App 应用 Keychain/Keystore 存密钥。面试请用专用测试 Key，不要填生产密钥。
 
 ## 界面结构
 
 **主页面**：只保留核心对话界面——状态条、输入框、发送/停止、消息列表、解析日志。
-**设置页**（右上角 ⚙️）：所有演示配置与次要操作——Mock 模式、模拟断流(D6)、模拟错误(D9)、输出延时(D7，放慢输出以便切后台)、清空历史(D8)、运行状态。
+**设置页**（右上角 ⚙️）：所有演示配置与次要操作——Mock 模式、真实 API 配置（Base URL / Key / 模型，本地持久化）、模拟断流(D6)、模拟错误(D9)、输出延时(D7，放慢输出以便切后台)、清空历史(D8)、运行状态。
 
 > 这样设计的原因：主页面是"作品展示面"，要保持干净；调试开关放在二级页面，演示时先展示主界面，需要演示故障处理时再进设置页配置。
 
@@ -78,16 +82,18 @@ flutter run \
 
 ```
 lib/
-├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志 + 断网/切后台开关
+├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志
 ├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
 ├── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
 ├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
 ├── session_store.dart # D8：会话持久化抽象 + SharedPrefs 实现
+├── api_config.dart    # 真实 API 配置 + shared_preferences 持久化
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
 ├── failure_view.dart  # D9：错误态 UI 组件
 ├── message_list.dart  # D10：ListView.builder 长列表懒加载
 └── settings_page.dart # 二级设置页：演示配置与次要操作
 test/
+├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
 ├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
@@ -109,12 +115,13 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 55 个通过）
+flutter test                            # 全部测试（当前 64 个通过）
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
 flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
 flutter test test/session_store_test.dart # 仅会话持久化测试
 flutter test test/error_boundary_test.dart # 仅错误分类测试
+flutter test test/api_config_test.dart  # 仅 API 配置测试
 ```
 
 ## 为什么用 Flutter 做

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'api_config.dart';
 import 'error_boundary.dart';
 
 /// 演示配置（主页面与设置页共享同一个实例）。
@@ -8,13 +9,15 @@ class DemoSettings {
   bool simulateDrop;
   FailureKind? simulateFailure;
   int chunkDelayMs; // Mock 输出延时（毫秒），越大越容易在输出时切后台
+  ApiConfig apiConfig; // 真实 API 配置
 
   DemoSettings({
     this.useMock = true,
     this.simulateDrop = false,
     this.simulateFailure,
     this.chunkDelayMs = 60,
-  });
+    ApiConfig? apiConfig,
+  }) : apiConfig = apiConfig ?? const ApiConfig();
 }
 
 /// 二级设置页：承载所有演示配置与次要操作。
@@ -24,7 +27,6 @@ class DemoSettings {
 class SettingsPage extends StatefulWidget {
   final DemoSettings settings;
   final Future<void> Function() onClearHistory;
-  final String baseUrl;
   final String? retryStatus;
   final String? lifecycleStatus;
   final int messageCount;
@@ -34,7 +36,6 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.settings,
     required this.onClearHistory,
-    required this.baseUrl,
     required this.messageCount,
     required this.storeReady,
     this.retryStatus,
@@ -48,6 +49,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   // 本地副本：设置页内可连续调整多个配置，退出时不丢失
   late final DemoSettings _local;
+  late final TextEditingController _baseUrlController;
+  late final TextEditingController _apiKeyController;
+  late final TextEditingController _modelController;
 
   @override
   void initState() {
@@ -57,7 +61,19 @@ class _SettingsPageState extends State<SettingsPage> {
       simulateDrop: widget.settings.simulateDrop,
       simulateFailure: widget.settings.simulateFailure,
       chunkDelayMs: widget.settings.chunkDelayMs,
+      apiConfig: widget.settings.apiConfig,
     );
+    _baseUrlController = TextEditingController(text: _local.apiConfig.baseUrl);
+    _apiKeyController = TextEditingController(text: _local.apiConfig.apiKey);
+    _modelController = TextEditingController(text: _local.apiConfig.model);
+  }
+
+  @override
+  void dispose() {
+    _baseUrlController.dispose();
+    _apiKeyController.dispose();
+    _modelController.dispose();
+    super.dispose();
   }
 
   /// 退出时把本地副本写回共享实例。
@@ -66,6 +82,13 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.settings.simulateDrop = _local.simulateDrop;
     widget.settings.simulateFailure = _local.simulateFailure;
     widget.settings.chunkDelayMs = _local.chunkDelayMs;
+    widget.settings.apiConfig = ApiConfig(
+      baseUrl: _baseUrlController.text.trim(),
+      apiKey: _apiKeyController.text.trim(),
+      model: _modelController.text.trim().isEmpty
+          ? 'glm-4-flash'
+          : _modelController.text.trim(),
+    );
     Navigator.of(context).pop();
   }
 
@@ -89,7 +112,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('Mock 模式'),
             subtitle: Text(_local.useMock
                 ? '本地逐字推送，无需 API Key'
-                : '真实 API：${widget.baseUrl}'),
+                : '真实 API：${_local.apiConfig.baseUrl.isEmpty ? '未配置' : _local.apiConfig.baseUrl}'),
             value: _local.useMock,
             onChanged: (v) => setState(() => _local.useMock = v),
           ),
@@ -158,6 +181,68 @@ class _SettingsPageState extends State<SettingsPage> {
               widget.onClearHistory();
               Navigator.of(context).pop();
             },
+          ),
+
+          const Divider(height: 24),
+
+          _SectionTitle('真实 API 配置'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _baseUrlController,
+              decoration: const InputDecoration(
+                labelText: 'Base URL',
+                hintText: 'https://open.bigmodel.cn/api/paas/v4',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              keyboardType: TextInputType.url,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _apiKeyController,
+              decoration: const InputDecoration(
+                labelText: 'API Key',
+                hintText: '填入你的 API Key',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              obscureText: true, // 输入时隐藏，避免肩窥
+              onChanged: (_) => setState(() {}), // 更新下方脱敏摘要
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _modelController,
+              decoration: const InputDecoration(
+                labelText: '模型名',
+                hintText: 'glm-4-flash',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '当前 Key：${ApiConfig(apiKey: _apiKeyController.text).maskedKey}',
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '⚠️ Demo 将配置明文存本地，请勿填生产密钥；'
+              '面试演示建议用专用测试 Key。',
+              style: const TextStyle(fontSize: 11, color: Colors.orange),
+            ),
           ),
 
           const Divider(height: 24),
