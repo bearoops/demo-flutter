@@ -48,7 +48,7 @@ void main() {
     final slider = find.byType(ui.Slider);
     await tester.tap(slider, warnIfMissed: false);
     await tester.drag(slider, const Offset(300, 0));
-    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(ui.TextField), '测试停止');
@@ -110,8 +110,8 @@ void main() {
     await tester.tap(switches.first); // 关掉 Mock
     await tester.pumpAndSettle();
 
-    // 返回按钮保存配置
-    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    // 保存按钮写回配置
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsNothing);
     expect(find.text('真实 API'), findsOneWidget, reason: '主页面状态条应反映新配置');
@@ -159,8 +159,8 @@ void main() {
     expect(find.textContaining('sk-a••••mnop'), findsOneWidget,
         reason: 'API Key 应脱敏显示');
 
-    // 返回后配置写回（通过重新打开设置页验证）
-    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    // 点保存后配置写回（通过重新打开设置页验证）
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
@@ -220,7 +220,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('unknown'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(ui.TextField), '测试重试');
@@ -252,5 +252,33 @@ void main() {
       findsOneWidget,
       reason: '半截内容应只出现在最终回复里，不能出现两份',
     );
+  });
+
+  testWidgets('设置页返回不保存，只有点保存才生效', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ui.SwitchListTile).first); // 关掉 Mock
+    await tester.tap(find.byIcon(ui.Icons.arrow_back)); // 直接返回
+    await tester.pumpAndSettle();
+
+    expect(find.text('Mock 模式'), findsOneWidget,
+        reason: '返回不应保存配置');
+
+    // 重新打开设置页，确认开关仍是默认值。
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    final switchWidget = tester.widget<ui.SwitchListTile>(
+      find.byType(ui.SwitchListTile).first,
+    );
+    expect(switchWidget.value, isTrue, reason: '丢弃后开关应恢复为 true');
+
+    // 再次修改并点保存，这次才生效。
+    await tester.tap(find.byType(ui.SwitchListTile).first);
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('真实 API'), findsOneWidget,
+        reason: '点保存后配置才生效');
   });
 }

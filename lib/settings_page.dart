@@ -77,7 +77,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
-  /// 退出时把本地副本写回共享实例。
+  /// 用户点「保存」时才把本地副本写回共享实例。
   void _saveAndPop() {
     // Web 端只跑 Mock：不把「真实 API」状态写回去。
     widget.settings.useMock = kIsWeb ? true : _local.useMock;
@@ -91,7 +91,8 @@ class _SettingsPageState extends State<SettingsPage> {
           ? 'glm-4-flash'
           : _modelController.text.trim(),
     );
-    Navigator.of(context).pop();
+    // 用返回值告诉主页面「配置已保存」，未保存的返回会带回 null。
+    Navigator.of(context).pop(true);
   }
 
   @override
@@ -100,11 +101,14 @@ class _SettingsPageState extends State<SettingsPage> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('演示设置'),
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          onPressed: _saveAndPop,
-        ),
-        automaticallyImplyLeading: false,
+        // 返回键 / 系统返回都只退出，不保存；保存必须显式点右上角按钮。
+        actions: [
+          TextButton.icon(
+            onPressed: _saveAndPop,
+            icon: const Icon(Icons.save, size: 18),
+            label: const Text('保存'),
+          ),
+        ],
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
       ),
       body: ListView(

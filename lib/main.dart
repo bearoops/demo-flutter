@@ -394,8 +394,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 打开二级设置页（演示配置与次要操作都在这里）。
   Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    // 只有设置页显式点「保存」才会返回 true；返回 / 侧滑丢弃修改。
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => SettingsPage(
           settings: _settings,
           onClearHistory: _clearHistory,
@@ -406,9 +407,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
     );
-    // 设置页可能改了配置：持久化 API 配置并刷新主页面。
-    // Web 端不提供真实 API 配置，也不写 Key，避免把密钥留在页面存储里。
-    if (!kIsWeb) {
+    if (saved == true && !kIsWeb) {
       await _apiConfigStore?.save(_settings.apiConfig);
     }
     if (mounted) setState(() {});
