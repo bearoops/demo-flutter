@@ -132,6 +132,7 @@ flutter test test/api_config_test.dart  # 仅 API 配置测试
 
 ## 相关文档
 
+- **[待办问题清单（审计）](docs/待办问题清单.md)** —— 当前已知问题、优先级与验收标准
 - [D2 SSE 解析实现说明](docs/D2-SSE解析.md)
 - [D6 断流重试实现说明](docs/D6-断流重试.md)
 - [D7 切后台恢复实现说明](docs/D7-切后台恢复.md)
