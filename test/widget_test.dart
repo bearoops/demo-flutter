@@ -1,30 +1,24 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
+// 应用冒烟测试：验证 SSE 验证页能正常渲染并响应输入。
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
-
+import 'package:material_ui/material_ui.dart' as ui;
 import 'package:demo_flutter/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
+  testWidgets('SSE 验证页能渲染并发送 Mock 流', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+    // 验证页面基本结构
+    expect(find.text('SSE 解析验证 · D2'), findsOneWidget);
+    expect(find.byType(ui.TextField), findsOneWidget);
+    expect(find.text('发送'), findsOneWidget);
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
+    // 输入文字并发送（Mock 模式默认开启）
+    await tester.enterText(find.byType(ui.TextField), '你好');
+    await tester.tap(find.text('发送'));
+    // 等待异步流（Mock 用真实 Future.delayed，pumpAndSettle 会持续 pump 直到无 pending timer）
+    await tester.pumpAndSettle(const Duration(seconds: 2));
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    // 输出区不再显示占位符
+    expect(find.text('（等待输入…）'), findsNothing);
   });
 }
