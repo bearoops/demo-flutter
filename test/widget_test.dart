@@ -20,10 +20,21 @@ void main() {
     expect(find.text('切后台'), findsNothing);
 
     // 输入并发送
-    await tester.enterText(find.byType(ui.TextField), '你好');
+    final field = find.byType(ui.TextField);
+    await tester.enterText(field, '你好');
     await tester.tap(find.text('发送'));
     await tester.pumpAndSettle(const Duration(seconds: 2));
     expect(find.text('（等待输入…）'), findsNothing);
+
+    // 回归：点发送后键盘应收起 —— 输入框不应再持有 primary focus
+    // 注意 unfocus() 后 primaryFocus 会回退到 FocusScopeNode 而非 null，
+    // 所以断言"输入框的 focusNode 不是当前焦点"更准确
+    final fieldNode = field.evaluate().single.widget as ui.TextField;
+    expect(
+      ui.FocusManager.instance.primaryFocus == fieldNode.focusNode,
+      isFalse,
+      reason: '点发送后输入框应失去焦点，键盘收起',
+    );
   });
 
   testWidgets('点击设置图标进入二级页面，次要配置都在那里', (WidgetTester tester) async {

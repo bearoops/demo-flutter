@@ -172,6 +172,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final prompt = _controller.text.trim();
     if (prompt.isEmpty || _isStreaming) return;
 
+    // 收起键盘：点发送按钮或回车提交后都让出屏幕空间给对话
+    FocusManager.instance.primaryFocus?.unfocus();
+
     if (!keepOutput) _output.clear();
     _log.clear();
     _retryStatus = null;
