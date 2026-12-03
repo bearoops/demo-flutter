@@ -1,0 +1,210 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'error_boundary.dart';
+
+/// 演示配置（主页面与设置页共享同一个实例）。
+class DemoSettings {
+  bool useMock;
+  bool simulateDrop;
+  FailureKind? simulateFailure;
+
+  DemoSettings({
+    this.useMock = true,
+    this.simulateDrop = false,
+    this.simulateFailure,
+  });
+}
+
+/// 二级设置页：承载所有演示配置与次要操作。
+///
+/// 设计动机：主页面只保留核心对话界面（输入、发送、消息列表），
+/// 调试开关和演示配置放到二级页面，避免主界面杂乱。
+class SettingsPage extends StatefulWidget {
+  final DemoSettings settings;
+  final VoidCallback onSimulateBackground;
+  final Future<void> Function() onClearHistory;
+  final String baseUrl;
+  final String? retryStatus;
+  final String? lifecycleStatus;
+  final int messageCount;
+  final bool storeReady;
+
+  const SettingsPage({
+    super.key,
+    required this.settings,
+    required this.onSimulateBackground,
+    required this.onClearHistory,
+    required this.baseUrl,
+    required this.messageCount,
+    required this.storeReady,
+    this.retryStatus,
+    this.lifecycleStatus,
+  });
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  // 本地副本：设置页内可连续调整多个配置，退出时不丢失
+  late final DemoSettings _local;
+
+  @override
+  void initState() {
+    super.initState();
+    _local = DemoSettings(
+      useMock: widget.settings.useMock,
+      simulateDrop: widget.settings.simulateDrop,
+      simulateFailure: widget.settings.simulateFailure,
+    );
+  }
+
+  /// 退出时把本地副本写回共享实例。
+  void _saveAndPop() {
+    widget.settings.useMock = _local.useMock;
+    widget.settings.simulateDrop = _local.simulateDrop;
+    widget.settings.simulateFailure = _local.simulateFailure;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('演示设置'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: _saveAndPop,
+        ),
+        automaticallyImplyLeading: false,
+        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          _SectionTitle('数据来源'),
+          SwitchListTile(
+            title: const Text('Mock 模式'),
+            subtitle: Text(_local.useMock
+                ? '本地逐字推送，无需 API Key'
+                : '真实 API：${widget.baseUrl}'),
+            value: _local.useMock,
+            onChanged: (v) => setState(() => _local.useMock = v),
+          ),
+
+          const Divider(height: 24),
+
+          _SectionTitle('故障演示'),
+          SwitchListTile(
+            title: const Text('模拟断流（D6）'),
+            subtitle: const Text('第 3 个 chunk 处断网，验证重试续传'),
+            value: _local.simulateDrop,
+            onChanged: (v) => setState(() => _local.simulateDrop = v),
+          ),
+          ListTile(
+            title: const Text('模拟错误类型（D9）'),
+            subtitle: Text(_local.simulateFailure?.name ?? '不模拟'),
+            trailing: const Icon(Icons.arrow_drop_down),
+            onTap: () => _pickFailure(context),
+          ),
+          ListTile(
+            title: const Text('模拟切后台（D7）'),
+            subtitle: const Text('触发 paused → resumed，验证状态恢复'),
+            leading: const Icon(Icons.airplane_ticket),
+            onTap: () {
+              widget.onSimulateBackground();
+              Navigator.of(context).pop();
+            },
+          ),
+
+          const Divider(height: 24),
+
+          _SectionTitle('数据管理'),
+          ListTile(
+            title: const Text('清空历史会话（D8）'),
+            subtitle: Text('当前 ${widget.messageCount} 条消息'),
+            leading: const Icon(Icons.delete_outline),
+            onTap: () {
+              widget.onClearHistory();
+              Navigator.of(context).pop();
+            },
+          ),
+
+          const Divider(height: 24),
+
+          _SectionTitle('运行状态'),
+          _StatusTile('会话持久化', widget.storeReady ? '已启用' : '初始化中…'),
+          if (widget.retryStatus != null) _StatusTile('断流重试', widget.retryStatus!),
+          if (widget.lifecycleStatus != null) _StatusTile('生命周期', widget.lifecycleStatus!),
+
+          const SizedBox(height: 24),
+          const Text(
+            '提示：修改配置后返回对话页即可生效。',
+            style: TextStyle(fontSize: 12, color: Colors.grey),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _pickFailure(BuildContext context) async {
+    final result = await showDialog<FailureKind?>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('选择错误类型'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: const Text('不模拟'),
+          ),
+          ...FailureKind.values.map(
+            (k) => SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(k),
+              child: Text(k.name),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (context.mounted) {
+      setState(() => _local.simulateFailure = result);
+    }
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String text;
+  const _SectionTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: Theme.of(context).colorScheme.primary,
+              ),
+        ),
+      );
+}
+
+class _StatusTile extends StatelessWidget {
+  final String label;
+  final String value;
+  const _StatusTile(this.label, this.value);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 80,
+              child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            ),
+            Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
+          ],
+        ),
+      );
+}

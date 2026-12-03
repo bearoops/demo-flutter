@@ -9,6 +9,7 @@ import 'lifecycle.dart';
 import 'message_list.dart';
 import 'retry_client.dart';
 import 'session_store.dart';
+import 'settings_page.dart';
 import 'sse_client.dart';
 
 void main() {
@@ -47,8 +48,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   StreamSubscription<String>? _subscription;
   bool _isStreaming = false;
-  bool _useMock = true; // 默认 Mock，无需 API Key 即可验证
-  bool _simulateDrop = false; // D6：是否模拟断网
+  final DemoSettings _settings = DemoSettings(); // 演示配置（设置页共享）
   String? _retryStatus; // D6：当前重试状态（显示给用户看）
 
   // D7：生命周期追踪（mixin 需要的字段）
@@ -64,7 +64,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   // D9：失效边界
   FailureState? _failure;
-  FailureKind? _simulateFailure; // 演示用：模拟特定错误类型
   static const FailureClassifier _classifier = FailureClassifier();
 
   // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
@@ -193,11 +192,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     // 基础客户端
     SseChatClient base;
-    if (_simulateFailure != null) {
+    if (_settings.simulateFailure != null) {
       // D9 演示：按指定类型抛错
-      base = FailingMockClient(kind: _simulateFailure!);
-    } else if (_useMock) {
-      base = _simulateDrop
+      base = FailingMockClient(kind: _settings.simulateFailure!);
+    } else if (_settings.useMock) {
+      base = _settings.simulateDrop
           ? FlakyMockSseClient(failAtIndex: 3, failCount: 1)
           : MockSseClient();
     } else {
@@ -292,7 +291,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _retryFromFailure() {
     final partial = _failure?.partialContent ?? '';
     _appendLog('🔄 用户手动重试（保留 ${partial.length} 字符）');
-    _simulateFailure = null; // 清掉模拟错误，避免再次触发
+    _settings.simulateFailure = null; // 清掉模拟错误，避免再次触发
     _failure = null;
     // 保留已收内容，重新发起续传请求
     _controller.text = '请从中断处继续';
@@ -303,9 +302,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void _fallbackToMock() {
     _appendLog('🔄 降级到 Mock 模式，继续演示');
     setState(() {
-      _useMock = true;
-      _simulateFailure = null;
-      _simulateDrop = false;
+      _settings.useMock = true;
+      _settings.simulateFailure = null;
+      _settings.simulateDrop = false;
       _failure = null;
     });
     _controller.text = '降级后继续生成';
@@ -343,6 +342,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {});
   }
 
+  /// 打开二级设置页（演示配置与次要操作都在这里）。
+  Future<void> _openSettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(
+          settings: _settings,
+          onSimulateBackground: _simulateBackground,
+          onClearHistory: _clearHistory,
+          baseUrl: _baseUrl,
+          retryStatus: _retryStatus,
+          lifecycleStatus: _lifecycleStatus,
+          messageCount: _messages.length,
+          storeReady: _storeReady,
+        ),
+      ),
+    );
+    // 设置页可能改了配置，返回后刷新主页面
+    if (mounted) setState(() {});
+  }
+
   String _truncate(String s) {
     const max = 12;
     return s.length > max ? '${s.substring(0, max)}…' : s;
@@ -358,21 +377,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Mock', style: TextStyle(fontSize: 11)),
-              const SizedBox(width: 2),
-              SizedBox(
-                width: 40,
-                child: Switch(
-                  value: _useMock,
-                  onChanged: _isStreaming ? null : (v) => setState(() => _useMock = v),
-                ),
-              ),
-            ],
+          IconButton(
+            icon: const Icon(Icons.settings),
+            tooltip: '演示设置',
+            onPressed: _openSettings,
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
@@ -380,85 +389,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _useMock
-                          ? 'Mock 模式：本地逐字推送，无需 API Key'
-                          : '真实 API：${_baseUrl.isEmpty ? '未配置 LLM_BASE_URL' : _baseUrl}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (_useMock)
-                      Row(
-                        children: [
-                          const Text('模拟断网（D6）',
-                              style: TextStyle(fontSize: 12)),
-                          Switch(
-                            value: _simulateDrop,
-                            onChanged: _isStreaming
-                                ? null
-                                : (v) => setState(() => _simulateDrop = v),
-                          ),
-                        ],
-                      ),
-                    if (_retryStatus != null)
-                      Text(
-                        _retryStatus!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    if (_lifecycleStatus != null)
-                      Text(
-                        _lifecycleStatus!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Colors.blue,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    // D9：模拟错误类型下拉
-                    Row(
-                      children: [
-                        const Text('模拟错误(D9)', style: TextStyle(fontSize: 12)),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButton<FailureKind?>(
-                            value: _simulateFailure,
-                            isDense: true,
-                            isExpanded: true, // 窄屏下自适应宽度，避免内部 Row 溢出
-                            hint: const Text('不模拟', style: TextStyle(fontSize: 12)),
-                            items: [
-                              const DropdownMenuItem<FailureKind?>(
-                                value: null,
-                                child: Text('不模拟', style: TextStyle(fontSize: 12)),
-                              ),
-                              ...FailureKind.values.map((k) => DropdownMenuItem<FailureKind?>(
-                                    value: k,
-                                    child: Text(k.name, style: const TextStyle(fontSize: 12)),
-                                  )),
-                            ],
-                            onChanged: _isStreaming
-                                ? null
-                                : (v) => setState(() => _simulateFailure = v),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Text(
-                      _storeReady
-                          ? '💾 会话持久化已启用 · ${_messages.length} 条消息'
-                          : '💾 存储初始化中…',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  ],
-                ),
+            // 精简状态条：配置与次要操作已移到「演示设置」二级页面
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Icon(
+                    _settings.useMock ? Icons.science_outlined : Icons.cloud_outlined,
+                    size: 14,
+                    color: Colors.grey,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    _settings.useMock ? 'Mock 模式' : '真实 API',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${_messages.length} 条消息',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 12),
@@ -471,11 +422,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onSubmitted: (_) => _send(),
             ),
             const SizedBox(height: 12),
-            // 用 Wrap 替代 Row：窄屏（如 iPhone SE）自动换行，避免右侧溢出
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+            Row(
               children: [
                 ElevatedButton.icon(
                   onPressed: _isStreaming ? null : _send,
@@ -486,16 +433,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onPressed: _isStreaming ? _stop : null,
                   icon: const Icon(Icons.stop),
                   label: const Text('停止'),
-                ),
-                OutlinedButton.icon(
-                  onPressed: _simulateBackground,
-                  icon: const Icon(Icons.airplane_ticket),
-                  label: const Text('切后台(D7)'),
-                ),
-                IconButton(
-                  onPressed: _isStreaming ? null : _clearHistory,
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: '清空历史(D8)',
                 ),
               ],
             ),
