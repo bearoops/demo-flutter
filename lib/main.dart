@@ -429,6 +429,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   icon: const Icon(Icons.send),
                   label: const Text('发送'),
                 ),
+                const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _isStreaming ? _stop : null,
                   icon: const Icon(Icons.stop),
