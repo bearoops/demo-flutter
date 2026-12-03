@@ -19,6 +19,57 @@ class SseEvent {
   String toString() => 'SseEvent(event: $event, id: $id, data: ${data.length} chars)';
 }
 
+/// 一次 LLM 请求的 token 用量。
+///
+/// [estimated] 用于区分真实 API 返回的 usage 与 Mock 的按字符估算。
+class TokenUsage {
+  final int promptTokens;
+  final int completionTokens;
+  final int totalTokens;
+  final bool estimated;
+
+  const TokenUsage({
+    required this.promptTokens,
+    required this.completionTokens,
+    required this.totalTokens,
+    this.estimated = false,
+  });
+
+  factory TokenUsage.fromJson(Map<String, dynamic> json) => TokenUsage(
+        promptTokens: json['promptTokens'] as int? ?? 0,
+        completionTokens: json['completionTokens'] as int? ?? 0,
+        totalTokens: json['totalTokens'] as int? ?? 0,
+        estimated: json['estimated'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'promptTokens': promptTokens,
+        'completionTokens': completionTokens,
+        'totalTokens': totalTokens,
+        'estimated': estimated,
+      };
+}
+
+/// 从 OpenAI 兼容的 SSE data 里解析 usage。
+TokenUsage? extractUsage(String data) {
+  try {
+    final json = jsonDecode(data) as Map<String, dynamic>;
+    final usage = json['usage'];
+    if (usage == null || usage is! Map<String, dynamic>) return null;
+    final prompt = usage['prompt_tokens'] as int? ?? 0;
+    final completion = usage['completion_tokens'] as int? ?? 0;
+    final total = usage['total_tokens'] as int? ??
+        (prompt + completion);
+    return TokenUsage(
+      promptTokens: prompt,
+      completionTokens: completion,
+      totalTokens: total,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 /// 流在收到 `[DONE]` 之前就结束了。
 ///
 /// 真实网络里很常见：连接被中间设备正常关闭，但服务端并没有发结束帧。
@@ -136,6 +187,7 @@ Stream<String> deltasFromEvents(
   Stream<SseEvent> events, {
   Duration? idleTimeout,
   bool requireDoneSignal = true,
+  void Function(TokenUsage usage)? onUsage,
 }) async* {
   var sawDone = false;
   final source = idleTimeout == null ? events : events.timeout(idleTimeout);
@@ -145,6 +197,9 @@ Stream<String> deltasFromEvents(
       sawDone = true;
       break;
     }
+    // usage 通常在最后一个 data 帧里，且没有 choices。
+    final usage = extractUsage(event.data);
+    if (usage != null) onUsage?.call(usage);
     final delta = extractDelta(event.data);
     if (delta != null && delta.isNotEmpty) yield delta;
   }
@@ -174,6 +229,12 @@ class LlmSseClient implements SseChatClient {
   /// 流结束时是否必须见过 `[DONE]`。
   final bool requireDoneSignal;
 
+  /// 是否请求 OpenAI 兼容接口的 usage 统计。
+  final bool includeUsage;
+
+  /// 收到 usage 时的回调（真实 API 返回精确 token 数）。
+  final void Function(TokenUsage usage)? onUsage;
+
   HttpClient? _client;
 
   LlmSseClient({
@@ -183,6 +244,8 @@ class LlmSseClient implements SseChatClient {
     this.connectionTimeout = const Duration(seconds: 10),
     this.idleTimeout = const Duration(seconds: 15),
     this.requireDoneSignal = true,
+    this.includeUsage = true,
+    this.onUsage,
   });
 
   /// 建立 SSE 连接，返回文本 delta 流。
@@ -201,11 +264,13 @@ class LlmSseClient implements SseChatClient {
         ..set('Content-Type', 'application/json')
         ..set('Accept', 'text/event-stream');
 
-      request.add(utf8.encode(jsonEncode({
+      final body = <String, dynamic>{
         'model': model,
         'messages': messages,
         'stream': true,
-      })));
+        if (includeUsage) 'stream_options': {'include_usage': true},
+      };
+      request.add(utf8.encode(jsonEncode(body)));
 
       // 响应头也可能一直不返回，这里单独加超时，避免卡在 await。
       final response = await request.close().timeout(connectionTimeout);
@@ -219,6 +284,7 @@ class LlmSseClient implements SseChatClient {
         parseSseTextStream(response.transform(utf8.decoder)),
         idleTimeout: idleTimeout,
         requireDoneSignal: requireDoneSignal,
+        onUsage: onUsage,
       );
     } finally {
       // 正常结束、异常、用户取消都走这里，避免连接泄漏。
@@ -237,29 +303,42 @@ class LlmSseClient implements SseChatClient {
 /// 用 StreamController 模拟服务端逐块推送，正是 Flutter 流式 UI 的标准测试手法。
 class MockSseClient implements SseChatClient {
   final Duration chunkDelay;
+  final void Function(TokenUsage usage)? onUsage;
 
-  MockSseClient({this.chunkDelay = const Duration(milliseconds: 60)});
+  MockSseClient({
+    this.chunkDelay = const Duration(milliseconds: 60),
+    this.onUsage,
+  });
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     final prompt = messages.last['content'] ?? '';
-    final chunks = _mockChunks(prompt);
+    final reply = _mockReply(prompt);
+    final chunks = _splitChunks(reply, 2);
     for (final chunk in chunks) {
       await Future<void>.delayed(chunkDelay);
       yield chunk;
     }
+    // Mock 没有真实 tokenizer，用字符数近似，UI 会显示「≈」。
+    onUsage?.call(TokenUsage(
+      promptTokens: prompt.length,
+      completionTokens: reply.length,
+      totalTokens: prompt.length + reply.length,
+      estimated: true,
+    ));
   }
 
-  List<String> _mockChunks(String prompt) {
-    // 模拟一段"正在生成"的回复，按词切分，验证逐字上屏效果
-    final reply = '你好！你问的是「$prompt」。'
-        '这是一段 Mock 流式回复，用于验证 SSE 解析与逐字渲染。'
-        '每个 chunk 模拟一次服务端推送。';
+  String _mockReply(String prompt) =>
+      '你好！你问的是「$prompt」。'
+      '这是一段 Mock 流式回复，用于验证 SSE 解析与逐字渲染。'
+      '每个 chunk 模拟一次服务端推送。';
+
+  List<String> _splitChunks(String text, int size) {
     final chunks = <String>[];
     final buffer = StringBuffer();
-    for (final rune in reply.runes) {
+    for (final rune in text.runes) {
       buffer.writeCharCode(rune);
-      if (buffer.length >= 2) {
+      if (buffer.length >= size) {
         chunks.add(buffer.toString());
         buffer.clear();
       }

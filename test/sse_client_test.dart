@@ -69,6 +69,46 @@ void main() {
     });
   });
 
+
+  group('TokenUsage 解析', () {
+    test('extractUsage 读取 OpenAI usage 字段', () {
+      final usage = extractUsage(
+        '{"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":7,"total_tokens":19}}',
+      );
+
+      expect(usage, isNotNull);
+      expect(usage!.promptTokens, 12);
+      expect(usage.completionTokens, 7);
+      expect(usage.totalTokens, 19);
+      expect(usage.estimated, isFalse);
+    });
+
+    test('缺少 usage 时返回 null', () {
+      expect(
+        extractUsage('{"choices":[{"delta":{"content":"你好"}}]}'),
+        isNull,
+      );
+    });
+
+    test('deltasFromEvents 会把 usage 回调出去', () async {
+      TokenUsage? captured;
+      final events = [
+        SseEvent(
+          data: '{"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":2,"total_tokens":5}}',
+        ),
+        const SseEvent(data: '[DONE]'),
+      ];
+
+      final deltas = await deltasFromEvents(
+        Stream<SseEvent>.fromIterable(events),
+        onUsage: (usage) => captured = usage,
+      ).toList();
+
+      expect(deltas, isEmpty);
+      expect(captured?.totalTokens, 5);
+    });
+  });
+
   group('extractDelta', () {
     test('OpenAI 兼容格式', () {
       final data = jsonEncode({
@@ -150,15 +190,18 @@ void main() {
     test('收到 [DONE] 时正常返回 delta', () async {
       final server = await serve(
         'data: {"choices":[{"delta":{"content":"你"}}]}\n\n'
+        'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\n'
         'data: [DONE]\n\n',
       );
       addTearDown(() => server.close(force: true));
 
+      TokenUsage? captured;
       final client = LlmSseClient(
         baseUrl: 'http://127.0.0.1:${server.port}',
         apiKey: 'test-key',
         model: 'test-model',
         idleTimeout: const Duration(seconds: 2),
+        onUsage: (usage) => captured = usage,
       );
 
       final deltas = await client
@@ -168,6 +211,7 @@ void main() {
           .toList();
 
       expect(deltas.join(), '你');
+      expect(captured?.totalTokens, 4);
     });
 
     test('没有 [DONE] 时抛 SseIncompleteException', () async {

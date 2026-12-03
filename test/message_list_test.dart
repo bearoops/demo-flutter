@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:demo_flutter/message_list.dart';
+import 'package:demo_flutter/sse_client.dart';
 import 'package:demo_flutter/session_store.dart';
 
 void main() {
@@ -103,6 +104,26 @@ void main() {
     await tester.tap(copyButton);
     await tester.pumpAndSettle();
     expect(copied, markdown);
+  });
+
+
+  testWidgets('助手消息展示 token 用量', (tester) async {
+    await tester.pumpWidget(buildApp([
+      StoredMessage(
+        role: 'assistant',
+        content: '普通回复',
+        timestamp: DateTime.now(),
+        usage: const TokenUsage(
+          promptTokens: 12,
+          completionTokens: 7,
+          totalTokens: 19,
+        ),
+      ),
+    ]));
+
+    expect(find.textContaining('↑ 12'), findsOneWidget);
+    expect(find.textContaining('↓ 7'), findsOneWidget);
+    expect(find.textContaining('19 tokens'), findsOneWidget);
   });
 
   testWidgets('空列表显示占位符', (tester) async {

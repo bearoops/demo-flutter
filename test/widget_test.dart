@@ -397,6 +397,26 @@ void main() {
     );
   });
 
+
+  testWidgets('Mock 模式发送后展示估算 token 用量', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+
+    await tester.pumpWidget(const MyApp());
+    await tester.enterText(find.byType(ui.TextField), '统计测试');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('≈'), findsOneWidget,
+        reason: 'Mock 的用量应标注为估算值');
+    expect(find.textContaining('tokens'), findsOneWidget);
+  });
+
   testWidgets('关闭 Mock 且缺少 Base URL/Key 时发送被拦截并引导去设置', (tester) async {
     SharedPreferences.setMockInitialValues({});
 

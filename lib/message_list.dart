@@ -130,6 +130,21 @@ class _MessageBubble extends StatelessWidget {
                 message.content,
                 style: const TextStyle(fontSize: 15),
               ),
+            if (!isUser && message.usage != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${message.usage!.estimated ? '≈' : ''}'
+                  '↑ ${message.usage!.promptTokens} · '
+                  '↓ ${message.usage!.completionTokens} · '
+                  'Σ ${message.usage!.totalTokens} tokens',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: Colors.grey,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
             if (!isUser && message.content.isNotEmpty)
               Align(
                 alignment: Alignment.centerRight,

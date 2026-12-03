@@ -71,6 +71,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   FailureState? _failure;
   static const FailureClassifier _classifier = FailureClassifier();
 
+  // 本轮请求的 token 用量（真实 API 或 Mock 估算）
+  TokenUsage? _currentUsage;
+
   // 真实 API 配置：编译期 dart-define 作为默认值，App 内设置页可覆盖并持久化。
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   //             --dart-define=LLM_API_KEY=xxx \
@@ -242,6 +245,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _retryStatus = null;
     _retryAttempt = 0;
     _failure = null; // D9：清除上次错误态
+    _currentUsage = null; // 新一轮请求重新统计 token
     _tracker.clearSnapshot();
     unawaited(_store?.clearDraft());
     _controller.clear();
@@ -257,10 +261,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _isStreaming = true);
 
     // 基础客户端
+    void onUsage(TokenUsage usage) => _currentUsage = usage;
     SseChatClient base;
     if (_settings.simulateFailure != null) {
       // D9 演示：按指定类型抛错
-      base = FailingMockClient(kind: _settings.simulateFailure!);
+      base = FailingMockClient(
+        kind: _settings.simulateFailure!,
+        onUsage: onUsage,
+      );
     } else if (useMock) {
       final delay = Duration(milliseconds: _settings.chunkDelayMs);
       base = _settings.simulateDrop
@@ -268,14 +276,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               failAtIndex: 3,
               failCount: 1,
               chunkDelay: delay,
+              onUsage: onUsage,
             )
-          : MockSseClient(chunkDelay: delay);
+          : MockSseClient(chunkDelay: delay, onUsage: onUsage);
     } else {
       final api = _settings.apiConfig;
       base = LlmSseClient(
         baseUrl: api.baseUrl,
         apiKey: api.apiKey,
         model: api.model,
+        onUsage: onUsage,
       );
     }
 
@@ -321,9 +331,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 role: 'assistant',
                 content: _output.toString(),
                 timestamp: DateTime.now(),
+                usage: _currentUsage,
               ));
               unawaited(_persist());
-              _appendLog('✅ 流结束，共 ${_output.length} 字符（已落盘）');
+              final usageHint = _currentUsage == null
+                  ? ''
+                  : ' · ${_currentUsage!.totalTokens} tokens';
+              _appendLog('✅ 流结束，共 ${_output.length} 字符（已落盘）$usageHint');
               setState(() {
                 _isStreaming = false;
                 _retryStatus = null;
@@ -347,6 +361,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   role: 'assistant',
                   content: '[生成中断] ${_output.toString()}',
                   timestamp: DateTime.now(),
+                  usage: _currentUsage,
                 ));
                 unawaited(_persist());
               }

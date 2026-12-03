@@ -2,28 +2,36 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'sse_client.dart';
+
 /// 一条持久化消息。
 class StoredMessage {
   final String role; // user / assistant
   final String content;
   final DateTime timestamp;
+  final TokenUsage? usage;
 
   const StoredMessage({
     required this.role,
     required this.content,
     required this.timestamp,
+    this.usage,
   });
 
   Map<String, dynamic> toJson() => {
         'role': role,
         'content': content,
         'timestamp': timestamp.toIso8601String(),
+        if (usage != null) 'usage': usage!.toJson(),
       };
 
   factory StoredMessage.fromJson(Map<String, dynamic> json) => StoredMessage(
         role: json['role'] as String,
         content: json['content'] as String,
         timestamp: DateTime.parse(json['timestamp'] as String),
+        usage: json['usage'] is Map<String, dynamic>
+            ? TokenUsage.fromJson(json['usage'] as Map<String, dynamic>)
+            : null,
       );
 
   @override

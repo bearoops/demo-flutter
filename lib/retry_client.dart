@@ -197,12 +197,14 @@ class FlakyMockSseClient implements SseChatClient {
   final int failAtIndex; // 在第几个 chunk 处断网
   final int failCount; // 总共断网几次
   final Duration chunkDelay;
+  final void Function(TokenUsage usage)? onUsage;
   int _streamCount = 0;
 
   FlakyMockSseClient({
     this.failAtIndex = 3,
     this.failCount = 1,
     this.chunkDelay = const Duration(milliseconds: 50),
+    this.onUsage,
   });
 
   @override
@@ -226,18 +228,26 @@ class FlakyMockSseClient implements SseChatClient {
 
       yield chunks[i];
     }
+
+    onUsage?.call(TokenUsage(
+      promptTokens: 0,
+      completionTokens: _reply.length,
+      totalTokens: _reply.length,
+      estimated: true,
+    ));
   }
 
   /// 续传起点：跳过已生成的 chunk 数（failAtIndex + 1）。
   int get _safeResumeIndex => (failAtIndex + 1).clamp(0, 1000);
 
+  static const String _reply = '这是一段测试断流重试的回复。'
+      '即使中途网络断开，已收到的内容也会保留，'
+      '重连后从中断处继续生成，不会让用户看到的内容丢失。';
+
   List<String> _chunks(String prompt) {
-    final reply = '这是一段测试断流重试的回复。'
-        '即使中途网络断开，已收到的内容也会保留，'
-        '重连后从中断处继续生成，不会让用户看到的内容丢失。';
     final chunks = <String>[];
     final buffer = StringBuffer();
-    for (final rune in reply.runes) {
+    for (final rune in _reply.runes) {
       buffer.writeCharCode(rune);
       if (buffer.length >= 3) {
         chunks.add(buffer.toString());

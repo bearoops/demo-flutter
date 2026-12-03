@@ -13,6 +13,7 @@
 - ✅ **SSE 流式接收**：`dart:io HttpClient` 手动解析，完全控制连接生命周期
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
 - ✅ **Markdown 渲染与复制**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块，文本可选中，代码块与整条回复可一键复制（纯文本回复仍走轻量 `Text`）
+- ✅ **Token 用量展示**：真实 API 请求 `stream_options.include_usage`，把 prompt / completion / total tokens 随消息落盘并显示；Mock 模式用字符数估算并显示「≈」
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；**Web 端固定 Mock**（浏览器不支持 `dart:io HttpClient`，也不在页面暴露 Key）
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
@@ -109,14 +110,14 @@ lib/
 test/
 ├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
-├── sse_client_test.dart  # 14 个 SSE 解析/结束帧/超时测试
+├── sse_client_test.dart  # 17 个 SSE 解析/结束帧/超时/usage 测试
 ├── retry_client_test.dart # 10 个重试测试（退避/续传/耗尽/错误分类）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
-├── session_store_test.dart # 11 个 SharedPrefs 持久化测试（含 Web 回退）
+├── session_store_test.dart # 12 个 SharedPrefs 持久化测试（含 usage）
 ├── sqlite_session_store_test.dart # 4 个 SQLite 存储测试
 ├── error_boundary_test.dart # 10 个错误分类测试
 ├── failure_view_test.dart  # 4 个错误态 UI 测试
-├── message_list_test.dart  # 5 个长列表懒加载测试
+├── message_list_test.dart  # 7 个懒加载/Markdown/复制/token 测试
 └── widget_test.dart      # UI 冒烟测试
 docs/
 ├── D2-SSE解析.md       # D2 设计决策与验收记录
@@ -131,7 +132,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 98 个通过）
+flutter test                            # 全部测试（当前 104 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

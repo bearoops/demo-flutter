@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:demo_flutter/session_store.dart';
+import 'package:demo_flutter/sse_client.dart';
 
 void main() {
   StoredSession makeSession(String id, {DateTime? updatedAt}) => StoredSession(
@@ -52,6 +53,35 @@ void main() {
       expect(restored.messages.first.timestamp, t);
     });
   });
+
+
+    test('usage 随消息一起序列化', () {
+      final session = StoredSession(
+        id: 's-usage',
+        updatedAt: DateTime.now(),
+        messages: [
+          StoredMessage(
+            role: 'assistant',
+            content: '回复',
+            timestamp: DateTime.now(),
+            usage: const TokenUsage(
+              promptTokens: 12,
+              completionTokens: 7,
+              totalTokens: 19,
+              estimated: true,
+            ),
+          ),
+        ],
+      );
+
+      final restored = StoredSession.fromJson(
+        jsonDecode(jsonEncode(session.toJson())) as Map<String, dynamic>,
+      );
+
+      expect(restored.messages.single.usage, isNotNull);
+      expect(restored.messages.single.usage!.totalTokens, 19);
+      expect(restored.messages.single.usage!.estimated, isTrue);
+    });
 
   group('InMemorySessionStore 会话管理', () {
     test('保存后能加载', () async {
