@@ -114,6 +114,147 @@ void main() {
       );
     });
   });
+
+  group('RetryingSseClient 错误分类', () {
+    test('401 认证失败不自动重试，只请求一次', () async {
+      final inner = _CountingFailClient(
+        () => HttpException('SSE 请求失败 401: Invalid API Key'),
+      );
+      final retries = <RetryEvent>[];
+      final client = RetryingSseClient(
+        inner: inner,
+        config: const RetryConfig(
+          maxRetries: 3,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+        onRetry: retries.add,
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<HttpException>()),
+      );
+
+      expect(inner.calls, 1, reason: '401 不应触发自动重试');
+      expect(retries, isEmpty);
+    });
+
+    test('400 内容审核不自动重试', () async {
+      final inner = _CountingFailClient(
+        () => HttpException('SSE 请求失败 400: content policy violation'),
+      );
+      final client = RetryingSseClient(
+        inner: inner,
+        config: const RetryConfig(
+          maxRetries: 3,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<HttpException>()),
+      );
+
+      expect(inner.calls, 1, reason: '内容审核错误重试同样会被拦截');
+    });
+
+    test('429 限流会按 maxRetries 重试', () async {
+      final inner = _CountingFailClient(
+        () => HttpException('SSE 请求失败 429: Too Many Requests'),
+      );
+      final retries = <RetryEvent>[];
+      final client = RetryingSseClient(
+        inner: inner,
+        config: const RetryConfig(
+          maxRetries: 2,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+        onRetry: retries.add,
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<RetryExhaustedException>()),
+      );
+
+      expect(inner.calls, 3, reason: '首次 + 2 次重试');
+      expect(retries, hasLength(2));
+    });
+
+    test('503 服务端错误会重试', () async {
+      final inner = _CountingFailClient(
+        () => HttpException('SSE 请求失败 503: Service Unavailable'),
+      );
+      final client = RetryingSseClient(
+        inner: inner,
+        config: const RetryConfig(
+          maxRetries: 1,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<RetryExhaustedException>()),
+      );
+
+      expect(inner.calls, 2, reason: '首次 + 1 次重试');
+    });
+
+    test('StateError（代码/数据问题）不自动重试', () async {
+      final inner = _CountingFailClient(() => StateError('模拟未知错误'));
+      final client = RetryingSseClient(
+        inner: inner,
+        config: const RetryConfig(
+          maxRetries: 3,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await expectLater(
+        client
+            .streamChat([
+              {'role': 'user', 'content': '测试'},
+            ])
+            .toList(),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(inner.calls, 1);
+    });
+  });
+}
+
+/// 每次调用都先 yield 半截内容再抛指定错误，用于统计调用次数。
+class _CountingFailClient implements SseChatClient {
+  final Object Function() errorFactory;
+  int calls = 0;
+
+  _CountingFailClient(this.errorFactory);
+
+  @override
+  Stream<String> streamChat(List<Map<String, String>> messages) async* {
+    calls++;
+    yield '半截内容';
+    throw errorFactory();
+  }
 }
 
 /// 总是失败，但先 yield 一点内容 —— 模拟「发了一半断线」。

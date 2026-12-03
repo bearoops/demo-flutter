@@ -181,12 +181,17 @@ class FailureClassifier {
 class FailingMockClient implements SseChatClient {
   final FailureKind kind;
   final Duration delay;
+  int _calls = 0;
 
   FailingMockClient({required this.kind, this.delay = const Duration(milliseconds: 40)});
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
-    yield '这是一段先生成的内容，随后触发错误态。';
+    // 只在第一次调用时给半截内容。自动重试时不再重复 yield，
+    // 否则 D9 演示里同一句话会被追加多次，看起来像内容重复。
+    if (_calls++ == 0) {
+      yield '这是一段先生成的内容，随后触发错误态。';
+    }
     await Future<void>.delayed(delay);
     throw _errorFor(kind);
   }

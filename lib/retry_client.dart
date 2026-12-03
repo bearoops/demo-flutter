@@ -22,6 +22,33 @@ class RetryEvent {
       '已收 $receivedChars 字符）: $error';
 }
 
+/// 判断一个错误是否值得自动重试。
+///
+/// 与 `FailureClassifier` 的分类口径保持一致：
+/// - 网络 / 超时 / 429 / 5xx：可重试
+/// - 401 / 403 / 400 / 内容审核：重试没有意义，直接抛给 UI
+/// - StateError / FormatException / ArgumentError：代码或数据问题，重试也不会好
+/// - 其他未知异常：保守重试
+bool defaultShouldRetry(Object error) {
+  if (error is SocketException || error is TimeoutException) return true;
+
+  if (error is HttpException) {
+    final message = error.message;
+    if (message.contains('429')) return true;
+    if (RegExp(r'5\d\d').hasMatch(message)) return true;
+    // 401/403 认证失败、400/内容审核都属于「原样重试无意义」。
+    return false;
+  }
+
+  if (error is StateError ||
+      error is FormatException ||
+      error is ArgumentError) {
+    return false;
+  }
+
+  return true;
+}
+
 /// 重试策略配置。
 class RetryConfig {
   final int maxRetries; // 最大重试次数（不含首次）
@@ -65,10 +92,15 @@ class RetryingSseClient implements SseChatClient {
   final RetryConfig config;
   final void Function(RetryEvent)? onRetry;
 
+  /// 可注入的重试判定，默认用 [defaultShouldRetry]。
+  /// 测试或特殊业务可以覆盖（例如只对网络错误重试）。
+  final bool Function(Object error) shouldRetry;
+
   RetryingSseClient({
     required this.inner,
     this.config = const RetryConfig(),
     this.onRetry,
+    this.shouldRetry = defaultShouldRetry,
   });
 
   @override
@@ -87,6 +119,10 @@ class RetryingSseClient implements SseChatClient {
       } catch (e) {
         // 用户主动取消（StreamSubscription.cancel）不应重试
         if (e is StateError && e.message.contains('cancel')) rethrow;
+
+        // P0-4：先判断该不该重试。401/400/审核类直接抛出，
+        // 由 FailureClassifier 渲染成「不可重试」的错误卡片。
+        if (!shouldRetry(e)) rethrow;
 
         if (attempt >= config.maxRetries) {
           // 重试耗尽：把已收内容一并返回，让 UI 至少保留半截回复

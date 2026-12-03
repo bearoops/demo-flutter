@@ -100,7 +100,7 @@ test/
 ├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
-├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
+├── retry_client_test.dart # 10 个重试测试（退避/续传/耗尽/错误分类）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
 ├── session_store_test.dart # 9 个持久化测试（序列化/跨重启/容错）
 ├── error_boundary_test.dart # 10 个错误分类测试
@@ -120,7 +120,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 75 个通过）
+flutter test                            # 全部测试（当前 80 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
