@@ -59,6 +59,25 @@ List<Map<String, String>> buildChatMessages(
   ];
 }
 
+/// 手动重试时，把半截回复作为 assistant 上下文插到当前 user 消息之前。
+///
+/// 这样模型能真正「接着写」，而不是只收到一句「请从中断处继续」。
+/// 输入列表不会被修改，返回新列表。
+List<Map<String, String>> insertResumeContext(
+  List<Map<String, String>> messages,
+  String partial,
+) {
+  if (partial.trim().isEmpty || messages.isEmpty) {
+    return List<Map<String, String>>.from(messages);
+  }
+
+  final result = List<Map<String, String>>.from(messages);
+  final last = result.removeLast();
+  result.add({'role': 'assistant', 'content': partial});
+  result.add(last);
+  return result;
+}
+
 /// 去掉 UI 层加在内容前面的状态标记，模型只需要正文。
 String _stripStatusPrefix(String content) {
   const prefixes = ['[生成中断] ', '[已停止] '];

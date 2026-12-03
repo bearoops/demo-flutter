@@ -97,7 +97,7 @@ lib/
 ├── message_list.dart  # D10：ListView.builder 长列表懒加载
 └── settings_page.dart # 二级设置页：演示配置与次要操作
 test/
-├── chat_context_test.dart # 7 个上下文组装/裁剪测试
+├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
 ├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
@@ -120,7 +120,7 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 71 个通过）
+flutter test                            # 全部测试（当前 75 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

@@ -1,6 +1,8 @@
 // 应用冒烟测试：验证主页面简洁 + 设置页承载次要配置。
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as ui;
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:demo_flutter/main.dart';
 import 'package:demo_flutter/settings_page.dart';
 
@@ -198,5 +200,57 @@ void main() {
     expect(find.text('停止'), findsOneWidget);
     expect(find.byIcon(ui.Icons.settings), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('错误后手动重试：半截内容只保留一条，不重复', (WidgetTester tester) async {
+    // 清掉其它用例留下的会话，避免历史消息污染断言。
+    SharedPreferences.setMockInitialValues({});
+
+    // 用高一点的视口，保证消息气泡在懒加载列表的可见区域内。
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+
+    // 设置页选择「模拟错误类型 = unknown」，让第一次请求必然失败。
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟错误类型（D9）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('unknown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试重试');
+    await tester.tap(find.text('发送'));
+
+    // 等自动重试耗尽（400 + 800 + 1600ms）并出现错误卡片。
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('重试'), findsOneWidget, reason: '错误卡片应提供重试按钮');
+    expect(find.textContaining('[生成中断]'), findsOneWidget);
+
+    // 手动重试：应移除中断消息，最终只留一条完整回复。
+    await tester.tap(find.text('重试'));
+    // Mock 按 60ms/块输出，等它完整跑完，避免测试结束时还有 Timer。
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('[生成中断]'),
+      findsNothing,
+      reason: '重试成功后不应再保留中断消息',
+    );
+    expect(
+      find.textContaining('这是一段先生成的内容'),
+      findsOneWidget,
+      reason: '半截内容应只出现在最终回复里，不能出现两份',
+    );
   });
 }

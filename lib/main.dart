@@ -183,14 +183,22 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _log.add(line));
   }
 
-  Future<void> _send({bool keepOutput = false}) async {
+  Future<void> _send({String? resumePartial}) async {
     final prompt = _controller.text.trim();
     if (prompt.isEmpty || _isStreaming) return;
 
     // 收起键盘：点发送按钮或回车提交后都让出屏幕空间给对话
     FocusManager.instance.primaryFocus?.unfocus();
 
-    if (!keepOutput) _output.clear();
+    final isResume = resumePartial != null && resumePartial.isNotEmpty;
+    if (isResume) {
+      // 手动重试：输出区从半截内容继续，最终只落一条完整回复。
+      _output
+        ..clear()
+        ..write(resumePartial);
+    } else {
+      _output.clear();
+    }
     _log.clear();
     _retryStatus = null;
     _retryAttempt = 0;
@@ -247,7 +255,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // P0-1：把历史消息一起带上，支持多轮对话。
     // `_messages` 在调用前已追加当前用户消息，所以这里直接整体组装；
     // 超长历史会按字符预算从最旧的消息开始裁剪。
-    final requestMessages = buildChatMessages(_messages);
+    // P0-3：手动重试时把半截回复作为 assistant 上下文插到当前问题之前，
+    // 让模型真正接着写，而不是只收到一句「请从中断处继续」。
+    final requestMessages = isResume
+        ? insertResumeContext(buildChatMessages(_messages), resumePartial)
+        : buildChatMessages(_messages);
 
     try {
       _subscription = client
@@ -301,6 +313,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 unawaited(_persist());
               }
             },
+            // 错误后不再触发 onDone，避免同一段半截内容被落盘两次。
+            cancelOnError: true,
           );
     } catch (e) {
       final failure = _classifier.classify(e, partialContent: _output.toString());
@@ -339,10 +353,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final partial = _failure?.partialContent ?? '';
     _appendLog('🔄 用户手动重试（保留 ${partial.length} 字符）');
     _settings.simulateFailure = null; // 清掉模拟错误，避免再次触发
+
+    // P0-3：错误时落盘的「[生成中断] + 半截内容」只是给用户看的快照；
+    // 重试成功后会用一条完整回复替代它，避免同一段内容出现两份。
+    if (partial.isNotEmpty) {
+      _messages.removeWhere(
+        (m) => m.role == 'assistant' && m.content == '[生成中断] $partial',
+      );
+      unawaited(_persist());
+    }
+
     _failure = null;
-    // 保留已收内容，重新发起续传请求
     _controller.text = '请从中断处继续';
-    _send(keepOutput: true);
+    _send(resumePartial: partial);
   }
 
   /// D9 恢复动作 2：降级到 Mock 模式。
