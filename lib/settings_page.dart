@@ -7,11 +7,13 @@ class DemoSettings {
   bool useMock;
   bool simulateDrop;
   FailureKind? simulateFailure;
+  int chunkDelayMs; // Mock 输出延时（毫秒），越大越容易在输出时切后台
 
   DemoSettings({
     this.useMock = true,
     this.simulateDrop = false,
     this.simulateFailure,
+    this.chunkDelayMs = 60,
   });
 }
 
@@ -21,7 +23,6 @@ class DemoSettings {
 /// 调试开关和演示配置放到二级页面，避免主界面杂乱。
 class SettingsPage extends StatefulWidget {
   final DemoSettings settings;
-  final VoidCallback onSimulateBackground;
   final Future<void> Function() onClearHistory;
   final String baseUrl;
   final String? retryStatus;
@@ -32,7 +33,6 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.settings,
-    required this.onSimulateBackground,
     required this.onClearHistory,
     required this.baseUrl,
     required this.messageCount,
@@ -56,6 +56,7 @@ class _SettingsPageState extends State<SettingsPage> {
       useMock: widget.settings.useMock,
       simulateDrop: widget.settings.simulateDrop,
       simulateFailure: widget.settings.simulateFailure,
+      chunkDelayMs: widget.settings.chunkDelayMs,
     );
   }
 
@@ -64,6 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
     widget.settings.useMock = _local.useMock;
     widget.settings.simulateDrop = _local.simulateDrop;
     widget.settings.simulateFailure = _local.simulateFailure;
+    widget.settings.chunkDelayMs = _local.chunkDelayMs;
     Navigator.of(context).pop();
   }
 
@@ -107,14 +109,42 @@ class _SettingsPageState extends State<SettingsPage> {
             trailing: const Icon(Icons.arrow_drop_down),
             onTap: () => _pickFailure(context),
           ),
+          const Divider(height: 24),
+
+          _SectionTitle('输出节奏'),
           ListTile(
-            title: const Text('模拟切后台（D7）'),
-            subtitle: const Text('触发 paused → resumed，验证状态恢复'),
-            leading: const Icon(Icons.airplane_ticket),
-            onTap: () {
-              widget.onSimulateBackground();
-              Navigator.of(context).pop();
-            },
+            leading: const Icon(Icons.slow_motion_video_outlined),
+            title: const Text('输出延时（D7 切后台演示）'),
+            subtitle: Text(
+              '每 ${_local.chunkDelayMs}ms 推送一段 · '
+              '${_delayHint(_local.chunkDelayMs)}',
+            ),
+          ),
+          Slider(
+            value: _local.chunkDelayMs.toDouble(),
+            min: 30,
+            max: 800,
+            divisions: 15,
+            label: '${_local.chunkDelayMs} ms',
+            onChanged: (v) => setState(() => _local.chunkDelayMs = v.round()),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: const [
+                Text('30ms 快', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                Text('800ms 慢', style: TextStyle(fontSize: 11, color: Colors.grey)),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Text(
+              '提示：调大延时后发送一条消息，趁逐字输出时用系统手势真机切后台，'
+              '再切回即可验证状态恢复。',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
           ),
 
           const Divider(height: 24),
@@ -145,6 +175,13 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+  }
+
+  /// 给用户一个直观的引导：多慢才够时间切后台。
+  String _delayHint(int ms) {
+    if (ms < 100) return '适合快速演示';
+    if (ms < 250) return '可在输出中切后台';
+    return '慢速，方便切后台观察';
   }
 
   Future<void> _pickFailure(BuildContext context) async {

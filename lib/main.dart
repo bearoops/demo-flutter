@@ -199,9 +199,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // D9 演示：按指定类型抛错
       base = FailingMockClient(kind: _settings.simulateFailure!);
     } else if (_settings.useMock) {
+      final delay = Duration(milliseconds: _settings.chunkDelayMs);
       base = _settings.simulateDrop
-          ? FlakyMockSseClient(failAtIndex: 3, failCount: 1)
-          : MockSseClient();
+          ? FlakyMockSseClient(
+              failAtIndex: 3,
+              failCount: 1,
+              chunkDelay: delay,
+            )
+          : MockSseClient(chunkDelay: delay);
     } else {
       base = LlmSseClient(baseUrl: _baseUrl, apiKey: _apiKey, model: _model);
     }
@@ -314,26 +319,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _send();
   }
 
-  /// 模拟切后台 → 回前台（演示用，真机切后台走同样的 didChangeAppLifecycleState）。
-  void _simulateBackground() {
-    _tracker.handleStateChange(
-      AppLifecycleState.paused,
-      partialContent: _output.toString(),
-      wasStreaming: _isStreaming,
-      retryAttempt: _retryAttempt,
-    );
-    // 模拟短暂停留后恢复 —— onResume 回调会显示"已恢复 N 字符"提示
-    Future<void>.delayed(const Duration(milliseconds: 800), () {
-      if (!mounted) return;
-      _tracker.handleStateChange(
-        AppLifecycleState.resumed,
-        partialContent: _output.toString(),
-        wasStreaming: false, // 后台期间连接已断，恢复时按"已中断"处理
-        retryAttempt: _retryAttempt,
-      );
-    });
-  }
-
   /// D8：清空历史会话。
   Future<void> _clearHistory() async {
     await _store?.clearAll();
@@ -351,7 +336,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       MaterialPageRoute<void>(
         builder: (_) => SettingsPage(
           settings: _settings,
-          onSimulateBackground: _simulateBackground,
           onClearHistory: _clearHistory,
           baseUrl: _baseUrl,
           retryStatus: _retryStatus,

@@ -47,7 +47,15 @@ void main() {
     expect(find.text('演示设置'), findsOneWidget);
     expect(find.text('模拟断流（D6）'), findsOneWidget);
     expect(find.text('模拟错误类型（D9）'), findsOneWidget);
-    expect(find.text('模拟切后台（D7）'), findsOneWidget);
+    expect(find.text('输出延时（D7 切后台演示）'), findsOneWidget);
+    expect(find.byType(ui.Slider), findsOneWidget);
+
+    // 清空历史在列表下方，滚动后应可见
+    await tester.scrollUntilVisible(
+      find.text('清空历史会话（D8）'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
     expect(find.text('清空历史会话（D8）'), findsOneWidget);
   });
 
@@ -66,6 +74,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsNothing);
     expect(find.text('真实 API'), findsOneWidget, reason: '主页面状态条应反映新配置');
+  });
+
+  testWidgets('设置页可调整输出延时，设置页内即时生效', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+
+    // 默认 60ms，提示为"适合快速演示"
+    expect(find.textContaining('每 60ms 推送一段'), findsOneWidget);
+
+    // 拖动滑块到最右（800ms）
+    final slider = find.byType(ui.Slider);
+    await tester.tap(slider, warnIfMissed: false);
+    await tester.drag(slider, const Offset(300, 0));
+    await tester.pumpAndSettle();
+
+    // 设置页内应即时反映新值（本地副本 setState）
+    expect(find.textContaining('推送一段'), findsOneWidget);
+    expect(find.textContaining('切后台观察'), findsOneWidget,
+        reason: '大延时应提示适合切后台演示');
   });
 
   testWidgets('iPhone 16e 尺寸下主页面按钮不溢出', (WidgetTester tester) async {
