@@ -1,11 +1,11 @@
 {
-    "name": "demo_flutter",
-    "short_name": "demo_flutter",
+    "name": "流式 AI 对话",
+    "short_name": "流式 AI 对话",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "流式 AI 对话 Demo：SSE 流式渲染、断流重试、Markdown 渲染",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
