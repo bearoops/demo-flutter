@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_config.dart';
+import 'chat_context.dart';
 import 'error_boundary.dart';
 import 'failure_view.dart';
 import 'lifecycle.dart';
@@ -237,11 +238,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       },
     );
 
+    // P0-1：把历史消息一起带上，支持多轮对话。
+    // `_messages` 在调用前已追加当前用户消息，所以这里直接整体组装；
+    // 超长历史会按字符预算从最旧的消息开始裁剪。
+    final requestMessages = buildChatMessages(_messages);
+
     try {
       _subscription = client
-          .streamChat([
-            {'role': 'user', 'content': prompt},
-          ])
+          .streamChat(requestMessages)
           .listen(
             (delta) {
               // 验收点：控制台能看到逐 chunk 到达

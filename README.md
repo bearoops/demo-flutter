@@ -12,6 +12,7 @@
 
 - ✅ **SSE 流式接收**：`dart:io HttpClient` 手动解析，完全控制连接生命周期
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
+- ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；界面可一键模拟断网
@@ -83,6 +84,7 @@ flutter run \
 ```
 lib/
 ├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志
+├── chat_context.dart  # P0-1：历史消息组装 + system prompt + 上下文裁剪
 ├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
 ├── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
 ├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
@@ -93,6 +95,7 @@ lib/
 ├── message_list.dart  # D10：ListView.builder 长列表懒加载
 └── settings_page.dart # 二级设置页：演示配置与次要操作
 test/
+├── chat_context_test.dart # 7 个上下文组装/裁剪测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
 ├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
@@ -115,7 +118,8 @@ docs/
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 64 个通过）
+flutter test                            # 全部测试（当前 71 个通过）
+flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
 flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
