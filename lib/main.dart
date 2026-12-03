@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -114,6 +115,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _apiConfigStore = ApiConfigStore(prefs);
       final loadedApi = _apiConfigStore!.load(defaults: _defaultApiConfig);
       _settings.apiConfig = loadedApi;
+      // P0-2：Web 端只跑 Mock。浏览器没有 dart:io HttpClient，
+      // 也避免把 API Key 暴露在页面里；即使用户之前在移动端关过 Mock，这里也强制打开。
+      if (kIsWeb) _settings.useMock = true;
 
       final sessions = await _store!.loadAllSessions();
       if (sessions.isNotEmpty && mounted) {
@@ -205,11 +209,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _isStreaming = true);
 
     // 基础客户端
+    // Web 端强制 Mock：即使设置里被改成真实 API，也不会走到 dart:io 的 HttpClient。
+    final useMock = kIsWeb || _settings.useMock;
     SseChatClient base;
     if (_settings.simulateFailure != null) {
       // D9 演示：按指定类型抛错
       base = FailingMockClient(kind: _settings.simulateFailure!);
-    } else if (_settings.useMock) {
+    } else if (useMock) {
       final delay = Duration(milliseconds: _settings.chunkDelayMs);
       base = _settings.simulateDrop
           ? FlakyMockSseClient(
@@ -377,8 +383,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
     );
-    // 设置页可能改了配置：持久化 API 配置并刷新主页面
-    await _apiConfigStore?.save(_settings.apiConfig);
+    // 设置页可能改了配置：持久化 API 配置并刷新主页面。
+    // Web 端不提供真实 API 配置，也不写 Key，避免把密钥留在页面存储里。
+    if (!kIsWeb) {
+      await _apiConfigStore?.save(_settings.apiConfig);
+    }
     if (mounted) setState(() {});
   }
 
@@ -415,13 +424,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Icon(
-                    _settings.useMock ? Icons.science_outlined : Icons.cloud_outlined,
+                    kIsWeb
+                        ? Icons.public
+                        : (_settings.useMock
+                            ? Icons.science_outlined
+                            : Icons.cloud_outlined),
                     size: 14,
                     color: Colors.grey,
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    _settings.useMock ? 'Mock 模式' : '真实 API',
+                    kIsWeb
+                        ? 'Web · Mock 模式'
+                        : (_settings.useMock ? 'Mock 模式' : '真实 API'),
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   const Spacer(),

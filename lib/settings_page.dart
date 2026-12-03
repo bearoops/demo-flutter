@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'api_config.dart';
@@ -78,7 +79,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 退出时把本地副本写回共享实例。
   void _saveAndPop() {
-    widget.settings.useMock = _local.useMock;
+    // Web 端只跑 Mock：不把「真实 API」状态写回去。
+    widget.settings.useMock = kIsWeb ? true : _local.useMock;
     widget.settings.simulateDrop = _local.simulateDrop;
     widget.settings.simulateFailure = _local.simulateFailure;
     widget.settings.chunkDelayMs = _local.chunkDelayMs;
@@ -94,6 +96,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final isWeb = kIsWeb;
     return Scaffold(
       appBar: AppBar(
         title: const Text('演示设置'),
@@ -110,12 +113,23 @@ class _SettingsPageState extends State<SettingsPage> {
           _SectionTitle('数据来源'),
           SwitchListTile(
             title: const Text('Mock 模式'),
-            subtitle: Text(_local.useMock
-                ? '本地逐字推送，无需 API Key'
-                : '真实 API：${_local.apiConfig.baseUrl.isEmpty ? '未配置' : _local.apiConfig.baseUrl}'),
-            value: _local.useMock,
-            onChanged: (v) => setState(() => _local.useMock = v),
+            subtitle: Text(isWeb
+                ? 'Web 端仅支持 Mock：浏览器没有 dart:io HttpClient，也不在页面里暴露 API Key'
+                : (_local.useMock
+                    ? '本地逐字推送，无需 API Key'
+                    : '真实 API：${_local.apiConfig.baseUrl.isEmpty ? '未配置' : _local.apiConfig.baseUrl}')),
+            value: isWeb ? true : _local.useMock,
+            // Web 端锁定为 Mock，不允许切到真实 API。
+            onChanged: isWeb ? null : (v) => setState(() => _local.useMock = v),
           ),
+          if (isWeb)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Text(
+                '需要演示真实大模型请求，请在 iOS / Android 上运行。',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
+            ),
 
           const Divider(height: 24),
 
@@ -186,64 +200,76 @@ class _SettingsPageState extends State<SettingsPage> {
           const Divider(height: 24),
 
           _SectionTitle('真实 API 配置'),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: TextField(
-              controller: _baseUrlController,
-              decoration: const InputDecoration(
-                labelText: 'Base URL',
-                hintText: 'https://open.bigmodel.cn/api/paas/v4',
-                isDense: true,
-                border: OutlineInputBorder(),
+          if (isWeb)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Text(
+                'Web 端不提供真实 API 配置。浏览器环境没有 dart:io HttpClient，'
+                '直连还会遇到 CORS 与 Key 暴露问题；请改用 Mock，'
+                '或在 iOS / Android 上运行真实 API 演示。',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
-              keyboardType: TextInputType.url,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: TextField(
-              controller: _apiKeyController,
-              decoration: const InputDecoration(
-                labelText: 'API Key',
-                hintText: '填入你的 API Key',
-                isDense: true,
-                border: OutlineInputBorder(),
-              ),
-              obscureText: true, // 输入时隐藏，避免肩窥
-              onChanged: (_) => setState(() {}), // 更新下方脱敏摘要
-            ),
-          ),
-          const SizedBox(height: 10),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: TextField(
-              controller: _modelController,
-              decoration: const InputDecoration(
-                labelText: '模型名',
-                hintText: 'glm-4-flash',
-                isDense: true,
-                border: OutlineInputBorder(),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: TextField(
+                controller: _baseUrlController,
+                decoration: const InputDecoration(
+                  labelText: 'Base URL',
+                  hintText: 'https://open.bigmodel.cn/api/paas/v4',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                keyboardType: TextInputType.url,
               ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '当前 Key：${ApiConfig(apiKey: _apiKeyController.text).maskedKey}',
-              style: const TextStyle(fontSize: 11, color: Colors.grey),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: TextField(
+                controller: _apiKeyController,
+                decoration: const InputDecoration(
+                  labelText: 'API Key',
+                  hintText: '填入你的 API Key',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+                obscureText: true, // 输入时隐藏，避免肩窥
+                onChanged: (_) => setState(() {}), // 更新下方脱敏摘要
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Text(
-              '⚠️ Demo 将配置明文存本地，请勿填生产密钥；'
-              '面试演示建议用专用测试 Key。',
-              style: const TextStyle(fontSize: 11, color: Colors.orange),
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: TextField(
+                controller: _modelController,
+                decoration: const InputDecoration(
+                  labelText: '模型名',
+                  hintText: 'glm-4-flash',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '当前 Key：${ApiConfig(apiKey: _apiKeyController.text).maskedKey}',
+                style: const TextStyle(fontSize: 11, color: Colors.grey),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Text(
+                '⚠️ Demo 将配置明文存本地，请勿填生产密钥；'
+                '面试演示建议用专用测试 Key。',
+                style: const TextStyle(fontSize: 11, color: Colors.orange),
+              ),
+            ),
+          ],
 
           const Divider(height: 24),
 

@@ -1,10 +1,10 @@
 # 流式 AI 对话 Demo（Flutter）
 
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
-> 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android。
+> 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android / Web（**Web 端固定 Mock**）。
 >
 > 进度：**第 1 个月 Demo 全部任务已完成**（D2/D6/D7/D8/D9/D10）。对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)。
-> ⚠️ 双端验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。
+> ⚠️ 平台验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。Web 端只跑 Mock，原因见 [Web 端限制](#web-端限制)。
 
 ---
 
@@ -13,7 +13,7 @@
 - ✅ **SSE 流式接收**：`dart:io HttpClient` 手动解析，完全控制连接生命周期
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
-- ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换
+- ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；**Web 端固定 Mock**（浏览器不支持 `dart:io HttpClient`，也不在页面暴露 Key）
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：`WidgetsBindingObserver` 监听生命周期，切后台保存会话快照、回前台恢复；状态机纯 Dart 可单测；设置页可调输出延时，方便真机切后台演示
@@ -32,6 +32,8 @@ flutter run
 ```
 
 默认进入 **Mock 模式**——输入任意文字点「发送」，即可看到逐字输出，无需配置 API Key。
+
+Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），会**自动锁定 Mock 模式**，不提供真实 API 配置。
 
 ### 接入真实大模型 API
 
@@ -77,7 +79,7 @@ flutter run \
 | 状态管理 | `setState`（D2 最小验证）→ 后续换 `Provider` |
 | SSE 解析 | `dart:io HttpClient` + `utf8.decoder` 手动分帧 |
 | 流式渲染 | `StreamController` + `StreamBuilder` |
-| 平台 | iOS 模拟器为主，Android 双端验证（D10） |
+| 平台 | iOS 模拟器为主，Android 双端验证（D10）；Web 构建通过但固定 Mock |
 
 ## 项目结构
 
@@ -127,6 +129,16 @@ flutter test test/session_store_test.dart # 仅会话持久化测试
 flutter test test/error_boundary_test.dart # 仅错误分类测试
 flutter test test/api_config_test.dart  # 仅 API 配置测试
 ```
+
+## Web 端限制
+
+Web 版**只跑 Mock 模式**，设置页里的「Mock 模式」开关会被锁定，真实 API 配置区也不展示。原因：
+
+1. 真实 SSE 客户端基于 `dart:io HttpClient`，浏览器环境没有该库，运行时会报 `Unsupported operation`；
+2. 浏览器直连大模型会受 CORS 限制，部分厂商不允许前端直连；
+3. 在页面里填写 API Key 会暴露在前端存储中，不适合公开 Demo。
+
+需要演示真实 API 时，请在 iOS / Android 上运行；若一定要在 Web 演示，需要额外做一层代理（Cloudflare Worker / Vercel Function）并改用 `package:http` 或 `fetch` 实现流式读取。
 
 ## 为什么用 Flutter 做
 
