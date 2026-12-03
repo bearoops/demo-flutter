@@ -3,7 +3,7 @@
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
 > 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android。
 >
-> 进度：对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) 的 **D2（SSE 解析）**、**D6（断流重试）**、**D7（切后台恢复）** 已完成，其余进行中。
+> 进度：对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) 的 **D2（SSE 解析）**、**D6（断流重试）**、**D7（切后台恢复）**、**D8（会话持久化）** 已完成，其余进行中。
 
 ---
 
@@ -15,7 +15,8 @@
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
 - ✅ **断流重试（D6）**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：`WidgetsBindingObserver` 监听生命周期，切后台保存会话快照、回前台恢复；状态机纯 Dart 可单测；界面有一键模拟按钮
-- ⏳ 待实现：会话持久化（D8）、失效边界 UI（D9）、长列表优化 + 双端验证（D10）
+- ✅ **会话持久化（D8）**：`shared_preferences` 落盘，**杀进程重启后历史仍在**；存储层抽象可替换；损坏数据容错
+- ⏳ 待实现：失效边界 UI（D9）、长列表优化 + 双端验证（D10）
 
 ## 快速开始
 
@@ -46,11 +47,11 @@ flutter run \
 1. 输入「用 Dart 写一个冒泡排序」→ 逐字输出（流式渲染）✅
 2. 打开「模拟断网」开关 → 第 3 个 chunk 处中断 → 显示 `重试 1/3` → 自动续传，**已显示内容不丢失** ✅
 3. 点「切后台(D7)」或真机切后台 → 回来，显示「已恢复 N 字符」（切后台恢复）✅
-4. 触发错误态 → 展示 fallback UI（失效边界）⏳
-5. 展示历史会话列表（状态管理）⏳
+4. **完全退出 App 再重启 → 上次对话自动恢复**（会话持久化）✅
+5. 触发错误态 → 展示 fallback UI（失效边界）⏳
 6. 切到 Android 模拟器 → 同一份代码再演示一次（跨端）⏳
 
-> ⏳ 标记的功能在 D8–D10 实现后补齐。当前可演示第 1、2、3 步。
+> ⏳ 标记的功能在 D9–D10 实现后补齐。当前可演示第 1、2、3、4 步。
 
 ## 技术栈
 
@@ -69,26 +70,30 @@ lib/
 ├── main.dart          # 验证界面：输入 → 逐字输出 + 解析日志 + 断网/切后台开关
 ├── sse_client.dart    # SSE 解析核心 + 真实/Mock 客户端
 ├── retry_client.dart  # D6：指数退避重试 + 上下文续传 + 断网模拟
-└── lifecycle.dart     # D7：生命周期状态机 + 会话快照
+├── lifecycle.dart     # D7：生命周期状态机 + 会话快照
+└── session_store.dart # D8：会话持久化抽象 + SharedPrefs 实现
 test/
 ├── sse_client_test.dart  # 8 个 SSE 解析测试（含半行分块场景）
 ├── retry_client_test.dart # 5 个重试测试（退避/续传/耗尽）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
+├── session_store_test.dart # 9 个持久化测试（序列化/跨重启/容错）
 └── widget_test.dart      # UI 冒烟测试
 docs/
 ├── D2-SSE解析.md       # D2 设计决策与验收记录
 ├── D6-断流重试.md      # D6 设计决策与验收记录
-└── D7-切后台恢复.md    # D7 设计决策与验收记录
+├── D7-切后台恢复.md    # D7 设计决策与验收记录
+└── D8-会话持久化.md    # D8 设计决策与验收记录
 ```
 
 ## 验证
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 22 个通过）
+flutter test                            # 全部测试（当前 31 个通过）
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
 flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
+flutter test test/session_store_test.dart # 仅会话持久化测试
 ```
 
 ## 为什么用 Flutter 做
@@ -102,6 +107,7 @@ flutter test test/lifecycle_test.dart   # 仅切后台恢复测试
 - [D2 SSE 解析实现说明](docs/D2-SSE解析.md)
 - [D6 断流重试实现说明](docs/D6-断流重试.md)
 - [D7 切后台恢复实现说明](docs/D7-切后台恢复.md)
+- [D8 会话持久化实现说明](docs/D8-会话持久化.md)
 - [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)
 - [转岗计划 v2.0 · Flutter 学习路径](../../ios-career-upgrade/plans/转岗计划-AI客户端主线与出海副线.md)
 - [投递记录表](../../ios-career-upgrade/jobs/投递记录表.md)

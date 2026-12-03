@@ -1,0 +1,164 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 一条持久化消息。
+class StoredMessage {
+  final String role; // user / assistant
+  final String content;
+  final DateTime timestamp;
+
+  const StoredMessage({
+    required this.role,
+    required this.content,
+    required this.timestamp,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'role': role,
+        'content': content,
+        'timestamp': timestamp.toIso8601String(),
+      };
+
+  factory StoredMessage.fromJson(Map<String, dynamic> json) => StoredMessage(
+        role: json['role'] as String,
+        content: json['content'] as String,
+        timestamp: DateTime.parse(json['timestamp'] as String),
+      );
+
+  @override
+  String toString() => '[$role] ${content.substring(0, content.length.clamp(0, 20))}';
+}
+
+/// 一个完整会话（D8 落盘单位）。
+class StoredSession {
+  final String id;
+  final List<StoredMessage> messages;
+  final DateTime updatedAt;
+
+  const StoredSession({
+    required this.id,
+    required this.messages,
+    required this.updatedAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'messages': messages.map((m) => m.toJson()).toList(),
+        'updatedAt': updatedAt.toIso8601String(),
+      };
+
+  factory StoredSession.fromJson(Map<String, dynamic> json) => StoredSession(
+        id: json['id'] as String,
+        messages: (json['messages'] as List<dynamic>)
+            .map((m) => StoredMessage.fromJson(m as Map<String, dynamic>))
+            .toList(),
+        updatedAt: DateTime.parse(json['updatedAt'] as String),
+      );
+}
+
+/// 会话存储抽象（便于测试与替换实现）。
+abstract class SessionStore {
+  Future<void> saveSession(StoredSession session);
+  Future<StoredSession?> loadSession(String id);
+  Future<List<StoredSession>> loadAllSessions();
+  Future<void> deleteSession(String id);
+  Future<void> clearAll();
+}
+
+/// 基于 shared_preferences 的实现。
+///
+/// 设计决策：
+/// - 用 JSON 字符串存整个会话（简单、可读、无需数据库）
+/// - 每个会话一个 key，另用一个索引 key 记录所有会话 id
+/// - 写入用 [SharedPreferences.setString]，异步但不阻塞 UI
+class SharedPrefsSessionStore implements SessionStore {
+  static const String _indexKey = 'chat_sessions_index';
+  final SharedPreferences _prefs;
+
+  SharedPrefsSessionStore(this._prefs);
+
+  String _keyFor(String id) => 'chat_session_$id';
+
+  @override
+  Future<void> saveSession(StoredSession session) async {
+    await _prefs.setString(_keyFor(session.id), jsonEncode(session.toJson()));
+    await _addToIndex(session.id);
+  }
+
+  @override
+  Future<StoredSession?> loadSession(String id) async {
+    final raw = _prefs.getString(_keyFor(id));
+    if (raw == null) return null;
+    try {
+      return StoredSession.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      // 数据损坏时返回 null，不崩溃
+      return null;
+    }
+  }
+
+  @override
+  Future<List<StoredSession>> loadAllSessions() async {
+    final ids = _indexIds;
+    final sessions = <StoredSession>[];
+    for (final id in ids) {
+      final session = await loadSession(id);
+      if (session != null) sessions.add(session);
+    }
+    // 按更新时间倒序
+    sessions.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return sessions;
+  }
+
+  @override
+  Future<void> deleteSession(String id) async {
+    await _prefs.remove(_keyFor(id));
+    final ids = _indexIds..remove(id);
+    await _prefs.setStringList(_indexKey, ids);
+  }
+
+  @override
+  Future<void> clearAll() async {
+    for (final id in _indexIds) {
+      await _prefs.remove(_keyFor(id));
+    }
+    await _prefs.remove(_indexKey);
+  }
+
+  List<String> get _indexIds => _prefs.getStringList(_indexKey) ?? [];
+
+  Future<void> _addToIndex(String id) async {
+    final ids = _indexIds;
+    if (!ids.contains(id)) {
+      ids.add(id);
+      await _prefs.setStringList(_indexKey, ids);
+    }
+  }
+}
+
+/// 内存实现（单元测试用，无 Flutter 依赖）。
+class InMemorySessionStore implements SessionStore {
+  final Map<String, StoredSession> _sessions = {};
+
+  @override
+  Future<void> saveSession(StoredSession session) async {
+    _sessions[session.id] = session;
+  }
+
+  @override
+  Future<StoredSession?> loadSession(String id) async => _sessions[id];
+
+  @override
+  Future<List<StoredSession>> loadAllSessions() async {
+    final list = _sessions.values.toList();
+    list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  @override
+  Future<void> deleteSession(String id) async => _sessions.remove(id);
+
+  @override
+  Future<void> clearAll() async => _sessions.clear();
+}

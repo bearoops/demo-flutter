@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'lifecycle.dart';
 import 'retry_client.dart';
+import 'session_store.dart';
 import 'sse_client.dart';
 
 void main() {
@@ -50,6 +52,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _lifecycleStatus; // 前后台状态提示
   int _retryAttempt = 0; // 当前重试次数（供快照记录）
 
+  // D8：会话持久化
+  SessionStore? _store;
+  final List<StoredMessage> _messages = [];
+  String? _currentSessionId;
+  bool _storeReady = false;
+
   // 真实 API 配置通过 dart run 传入（不写入代码，避免 key 进仓库）：
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   //             --dart-define=LLM_API_KEY=xxx \
@@ -80,6 +88,52 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         _appendLog('🔄 切后台恢复：${snapshot.partialContent.length} 字符');
       },
     );
+    _initStore();
+  }
+
+  /// D8：初始化存储并加载最近一次会话（杀进程重启后恢复）。
+  Future<void> _initStore() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _store = SharedPrefsSessionStore(prefs);
+      final sessions = await _store!.loadAllSessions();
+      if (sessions.isNotEmpty && mounted) {
+        final latest = sessions.first;
+        setState(() {
+          _currentSessionId = latest.id;
+          _messages
+            ..clear()
+            ..addAll(latest.messages);
+          _output
+            ..clear()
+            ..write(latest.messages
+                .where((m) => m.role == 'assistant')
+                .map((m) => m.content)
+                .join());
+          _storeReady = true;
+        });
+        _appendLog('💾 已恢复上次会话（${latest.messages.length} 条消息）');
+      } else if (mounted) {
+        setState(() => _storeReady = true);
+      }
+    } catch (e) {
+      // 存储不可用时降级为无持久化，不影响主流程
+      // ignore: avoid_print
+      print('[SessionStore] 初始化失败: $e');
+      if (mounted) setState(() => _storeReady = true);
+    }
+  }
+
+  /// D8：把当前消息列表落盘。
+  Future<void> _persist() async {
+    final store = _store;
+    if (store == null) return;
+    _currentSessionId ??= DateTime.now().millisecondsSinceEpoch.toString();
+    await store.saveSession(StoredSession(
+      id: _currentSessionId!,
+      messages: List<StoredMessage>.from(_messages),
+      updatedAt: DateTime.now(),
+    ));
   }
 
   @override
@@ -115,6 +169,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _retryAttempt = 0;
     _tracker.clearSnapshot();
     _controller.clear();
+
+    // D8：记录用户消息并落盘
+    _messages.add(StoredMessage(
+      role: 'user',
+      content: prompt,
+      timestamp: DateTime.now(),
+    ));
+    unawaited(_persist());
+
     setState(() => _isStreaming = true);
 
     // 基础客户端
@@ -150,7 +213,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               setState(() {});
             },
             onDone: () {
-              _appendLog('✅ 流结束，共 ${_output.length} 字符（内容未丢失）');
+              // D8：保存 assistant 回复
+              _messages.add(StoredMessage(
+                role: 'assistant',
+                content: _output.toString(),
+                timestamp: DateTime.now(),
+              ));
+              unawaited(_persist());
+              _appendLog('✅ 流结束，共 ${_output.length} 字符（已落盘）');
               setState(() {
                 _isStreaming = false;
                 _retryStatus = null;
@@ -201,6 +271,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         retryAttempt: _retryAttempt,
       );
     });
+  }
+
+  /// D8：清空历史会话。
+  Future<void> _clearHistory() async {
+    await _store?.clearAll();
+    _messages.clear();
+    _currentSessionId = null;
+    _output.clear();
+    _log.clear();
+    _appendLog('🗑 历史已清空');
+    setState(() {});
   }
 
   String _truncate(String s) {
@@ -274,6 +355,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
+                    Text(
+                      _storeReady
+                          ? '💾 会话持久化已启用 · ${_messages.length} 条消息'
+                          : '💾 存储初始化中…',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
                   ],
                 ),
               ),
@@ -306,6 +393,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onPressed: _simulateBackground,
                   icon: const Icon(Icons.airplane_ticket),
                   label: const Text('切后台(D7)'),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  onPressed: _isStreaming ? null : _clearHistory,
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: '清空历史(D8)',
                 ),
               ],
             ),
