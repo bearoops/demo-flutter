@@ -352,18 +352,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('流式 AI 对话 · D9 失效边界'),
+        title: const Text(
+          '流式 AI 对话',
+          overflow: TextOverflow.ellipsis,
+        ),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Mock'),
-              Switch(
-                value: _useMock,
-                onChanged: _isStreaming ? null : (v) => setState(() => _useMock = v),
+              const Text('Mock', style: TextStyle(fontSize: 11)),
+              const SizedBox(width: 2),
+              SizedBox(
+                width: 40,
+                child: Switch(
+                  value: _useMock,
+                  onChanged: _isStreaming ? null : (v) => setState(() => _useMock = v),
+                ),
               ),
             ],
           ),
+          const SizedBox(width: 8),
         ],
       ),
       body: Padding(
@@ -423,6 +432,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           child: DropdownButton<FailureKind?>(
                             value: _simulateFailure,
                             isDense: true,
+                            isExpanded: true, // 窄屏下自适应宽度，避免内部 Row 溢出
                             hint: const Text('不模拟', style: TextStyle(fontSize: 12)),
                             items: [
                               const DropdownMenuItem<FailureKind?>(
@@ -461,26 +471,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               onSubmitted: (_) => _send(),
             ),
             const SizedBox(height: 12),
-            Row(
+            // 用 Wrap 替代 Row：窄屏（如 iPhone SE）自动换行，避免右侧溢出
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 ElevatedButton.icon(
                   onPressed: _isStreaming ? null : _send,
                   icon: const Icon(Icons.send),
                   label: const Text('发送'),
                 ),
-                const SizedBox(width: 12),
                 OutlinedButton.icon(
                   onPressed: _isStreaming ? _stop : null,
                   icon: const Icon(Icons.stop),
                   label: const Text('停止'),
                 ),
-                const SizedBox(width: 12),
                 OutlinedButton.icon(
                   onPressed: _simulateBackground,
                   icon: const Icon(Icons.airplane_ticket),
                   label: const Text('切后台(D7)'),
                 ),
-                const SizedBox(width: 8),
                 IconButton(
                   onPressed: _isStreaming ? null : _clearHistory,
                   icon: const Icon(Icons.delete_outline),
