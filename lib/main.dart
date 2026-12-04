@@ -462,6 +462,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _send(resumePartial: partial);
   }
 
+  /// 把当前 useMock 状态落盘（设置页保存、降级到 Mock 都走这里）。
+  Future<void> _saveUseMock() async {
+    await _apiConfigStore?.save(
+      _settings.apiConfig.copyWith(useMock: _settings.useMock),
+    );
+  }
+
   /// D9 恢复动作 2：降级到 Mock 模式。
   void _fallbackToMock() {
     _appendLog('🔄 降级到 Mock 模式，继续演示');
@@ -471,6 +478,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _settings.simulateDrop = false;
       _failure = null;
     });
+    // 降级切换到 Mock 也要持久化，否则重启会回到真实 API 模式
+    unawaited(_saveUseMock());
     _controller.text = AppL10n.of(context).fallbackUserPrompt;
     _send();
   }
@@ -634,9 +643,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (saved == true) {
       // 以主页面为准同步 useMock（降级到 Mock 等路径也会改它），
       // 与 API 信息一起持久化（Web 端配置也单独存，互不干扰）。
-      await _apiConfigStore?.save(
-        _settings.apiConfig.copyWith(useMock: _settings.useMock),
-      );
+      await _saveUseMock();
     }
     if (mounted) setState(() {});
   }
