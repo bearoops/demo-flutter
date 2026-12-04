@@ -93,6 +93,10 @@ class AppStrings {
   String get clearHistory => isEnglish ? 'Clear chat history' : '清空历史会话（D8）';
   String currentMessages(int count) =>
       isEnglish ? '$count messages stored' : '当前 $count 条消息';
+  String get clearHistoryTitle => isEnglish ? 'Clear all chats?' : '清空所有历史会话？';
+  String get clearHistoryBody => isEnglish
+      ? 'This deletes every saved chat. This action cannot be undone.'
+      : '将删除全部已保存的会话，且无法恢复。确定继续吗？';
   String get realApiConfig => isEnglish ? 'Real API config' : '真实 API 配置';
   String get baseUrl => 'Base URL';
   String get apiKey => isEnglish ? 'API Key' : 'API Key';

@@ -375,6 +375,59 @@ void main() {
     expect(find.text('第一条会话'), findsOneWidget, reason: '从历史列表打开后应恢复该会话');
   });
 
+  testWidgets('清空历史需确认：取消不清空，确认后才清空', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MyApp());
+
+    // 先制造一条消息
+    await tester.enterText(find.byType(ui.TextField), '待清空消息');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('待清空消息'), findsOneWidget);
+
+    // 打开设置页，滚动到「清空历史会话」
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('清空历史会话（D8）'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
+
+    // 第一次：点清空 → 弹确认框 → 取消，消息仍在
+    await tester.tap(find.text('清空历史会话（D8）'));
+    await tester.pumpAndSettle();
+    expect(find.text('清空所有历史会话？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ui.AlertDialog), findsNothing);
+    expect(find.byType(SettingsPage), findsOneWidget, reason: '取消清空应留在设置页');
+
+    // 回到主页面确认消息没被清掉
+    await tester.tap(find.byIcon(ui.Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.text('待清空消息'), findsOneWidget, reason: '取消确认后不应清空');
+
+    // 第二次：点清空 → 确认 → 消息消失
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('清空历史会话（D8）'),
+      200,
+      scrollable: find.byType(ui.Scrollable).first,
+    );
+    await tester.tap(find.text('清空历史会话（D8）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除')); // 弹框确认按钮
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SettingsPage), findsNothing, reason: '确认清空后应返回主页面');
+    expect(find.text('待清空消息'), findsNothing, reason: '确认后消息应被清空');
+  });
+
   testWidgets('长按消息选择删除，消息从界面移除', (tester) async {
     SharedPreferences.setMockInitialValues({});
     await tester.pumpWidget(const MyApp());

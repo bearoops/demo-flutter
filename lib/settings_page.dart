@@ -157,9 +157,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ListTile(
             leading: const Icon(Icons.slow_motion_video_outlined),
             title: Text(l10n.outputDelay),
-            subtitle: Text(
-              l10n.delaySummary(_local.chunkDelayMs),
-            ),
+            subtitle: Text(l10n.delaySummary(_local.chunkDelayMs)),
           ),
           Slider(
             value: _local.chunkDelayMs.toDouble(),
@@ -174,8 +172,14 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(l10n.fast, style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                Text(l10n.slow, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text(
+                  l10n.fast,
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+                Text(
+                  l10n.slow,
+                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                ),
               ],
             ),
           ),
@@ -194,9 +198,28 @@ class _SettingsPageState extends State<SettingsPage> {
             title: Text(l10n.clearHistory),
             subtitle: Text(l10n.currentMessages(widget.messageCount)),
             leading: const Icon(Icons.delete_outline),
-            onTap: () {
-              widget.onClearHistory();
-              Navigator.of(context).pop();
+            onTap: () async {
+              // 清空不可恢复，先弹确认框（与删除单条会话一致的交互）
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: Text(l10n.clearHistoryTitle),
+                  content: Text(l10n.clearHistoryBody),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: Text(l10n.cancel),
+                    ),
+                    ElevatedButton(
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: Text(l10n.delete),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
+              await widget.onClearHistory();
+              if (context.mounted) Navigator.of(context).pop();
             },
           ),
 
@@ -212,70 +235,77 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: TextField(
-                controller: _baseUrlController,
-                decoration: InputDecoration(
-                  labelText: l10n.baseUrl,
-                  hintText: 'https://open.bigmodel.cn/api/paas/v4',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-                keyboardType: TextInputType.url,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _baseUrlController,
+              decoration: InputDecoration(
+                labelText: l10n.baseUrl,
+                hintText: 'https://open.bigmodel.cn/api/paas/v4',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              keyboardType: TextInputType.url,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _apiKeyController,
+              decoration: InputDecoration(
+                labelText: l10n.apiKey,
+                hintText: 'sk-...',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              obscureText: true, // 输入时隐藏，避免肩窥
+              onChanged: (_) => setState(() {}), // 更新下方脱敏摘要
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: TextField(
+              controller: _modelController,
+              decoration: InputDecoration(
+                labelText: l10n.modelName,
+                hintText: 'deepseek-flash',
+                isDense: true,
+                border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: TextField(
-                controller: _apiKeyController,
-                decoration: InputDecoration(
-                  labelText: l10n.apiKey,
-                  hintText: 'sk-...',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-                obscureText: true, // 输入时隐藏，避免肩窥
-                onChanged: (_) => setState(() {}), // 更新下方脱敏摘要
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              l10n.currentKey(
+                ApiConfig(apiKey: _apiKeyController.text).maskedKey,
               ),
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
             ),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: TextField(
-                controller: _modelController,
-                decoration: InputDecoration(
-                  labelText: l10n.modelName,
-                  hintText: 'deepseek-flash',
-                  isDense: true,
-                  border: OutlineInputBorder(),
-                ),
-              ),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              '⚠️ Demo 将配置明文存本地，请勿填生产密钥；'
+              '面试演示建议用专用测试 Key。',
+              style: const TextStyle(fontSize: 11, color: Colors.orange),
             ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                l10n.currentKey(ApiConfig(apiKey: _apiKeyController.text).maskedKey),
-                style: const TextStyle(fontSize: 11, color: Colors.grey),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                '⚠️ Demo 将配置明文存本地，请勿填生产密钥；'
-                '面试演示建议用专用测试 Key。',
-                style: const TextStyle(fontSize: 11, color: Colors.orange),
-              ),
-            ),
+          ),
 
           const Divider(height: 24),
 
           _SectionTitle(l10n.runStatus),
-          _StatusTile(l10n.sessionStore, widget.storeReady ? l10n.storeReady : l10n.storeInitializing),
-          if (widget.retryStatus != null) _StatusTile(l10n.retryStatus, widget.retryStatus!),
-          if (widget.lifecycleStatus != null) _StatusTile(l10n.lifecycleStatus, widget.lifecycleStatus!),
+          _StatusTile(
+            l10n.sessionStore,
+            widget.storeReady ? l10n.storeReady : l10n.storeInitializing,
+          ),
+          if (widget.retryStatus != null)
+            _StatusTile(l10n.retryStatus, widget.retryStatus!),
+          if (widget.lifecycleStatus != null)
+            _StatusTile(l10n.lifecycleStatus, widget.lifecycleStatus!),
 
           const SizedBox(height: 24),
           Text(
@@ -286,7 +316,6 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
   }
-
 
   Future<void> _pickFailure(BuildContext context) async {
     final l10n = AppL10n.of(context);
@@ -320,14 +349,13 @@ class _SectionTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Text(
-          text,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                color: Theme.of(context).colorScheme.primary,
-              ),
-        ),
-      );
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(color: Theme.of(context).colorScheme.primary),
+    ),
+  );
 }
 
 class _StatusTile extends StatelessWidget {
@@ -337,16 +365,19 @@ class _StatusTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 80,
-              child: Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            ),
-            Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
-          ],
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 80,
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: Colors.grey),
+          ),
         ),
-      );
+        Expanded(child: Text(value, style: const TextStyle(fontSize: 12))),
+      ],
+    ),
+  );
 }
