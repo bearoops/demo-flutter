@@ -28,7 +28,7 @@ List<Map<String, String>> buildChatMessages(
 }) {
   final normalized = <Map<String, String>>[];
   for (final message in history) {
-    final content = _stripStatusPrefix(message.content).trim();
+    final content = stripStatusPrefix(message.content).trim();
     if (content.isEmpty) continue;
     normalized.add({
       'role': message.role == 'assistant' ? 'assistant' : 'user',
@@ -59,15 +59,22 @@ List<Map<String, String>> buildChatMessages(
   ];
 }
 
+/// UI 层给「非正常结束」的消息加的状态前缀（中英各一套）。
+///
+/// 展示用；发给模型前必须剥掉（模型只需要正文）。
+const List<String> statusPrefixes = [
+  '[生成中断] ',
+  '[已停止] ',
+  '[Interrupted] ',
+  '[Stopped] ',
+];
+
 /// 去掉 UI 层加在内容前面的状态标记，模型只需要正文。
-String _stripStatusPrefix(String content) {
-  const prefixes = [
-    '[生成中断] ',
-    '[已停止] ',
-    '[Interrupted] ',
-    '[Stopped] ',
-  ];
-  for (final prefix in prefixes) {
+///
+/// 也用于「按正文识别同一条快照」——这样切换中英文后
+/// （`[生成中断] ` ↔ `[Interrupted] `）依然能匹配上。
+String stripStatusPrefix(String content) {
+  for (final prefix in statusPrefixes) {
     if (content.startsWith(prefix)) {
       return content.substring(prefix.length);
     }

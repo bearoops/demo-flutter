@@ -492,17 +492,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     // P0-3：错误时落盘的「[生成中断] + 半截内容」只是给用户看的快照；
     // 重试成功后会用一条完整回复替代它，避免同一段内容出现两份。
-    if (partial.isNotEmpty) {
-      final prefix = AppL10n.of(context).interruptedPrefix;
-      _messages.removeWhere(
-        (m) => m.role == 'assistant' && m.content == '$prefix$partial',
-      );
-      unawaited(_persist());
-    }
+    _removeInterruptedSnapshot(partial);
 
     _failure = null;
     _controller.text = AppL10n.of(context).resumeUserPrompt;
     _send(resumePartial: partial);
+  }
+
+  /// 去掉「[生成中断] + 半截内容」这条临时快照消息。
+  ///
+  /// 按**去掉状态前缀后的正文**匹配，所以出错后切换中英文
+  /// （`[生成中断] ` ↔ `[Interrupted] `）依然能命中。
+  ///
+  /// 两条恢复路径（手动重试、Mock 降级）都必须调用：否则新回复落盘后
+  /// 历史里会同时存在「半截快照」和「完整回复」，同一段内容出现两份。
+  void _removeInterruptedSnapshot(String partial) {
+    if (partial.isEmpty) return;
+    final before = _messages.length;
+    _messages.removeWhere(
+      (m) => m.role == 'assistant' && stripStatusPrefix(m.content) == partial,
+    );
+    if (_messages.length != before) unawaited(_persist());
   }
 
   /// 把当前 useMock 状态落盘（设置页保存、降级到 Mock 都走这里）。
@@ -514,6 +524,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// D9 恢复动作 2：降级到 Mock 模式。
   void _fallbackToMock() {
+    // 降级前先记下这次失败留下的半截内容，稍后把它的快照消息清掉，
+    // 否则 Mock 完整回复落盘后会与快照叠成两条 assistant 气泡。
+    final partial = _failure?.partialContent ?? '';
     _appendLog('🔄 降级到 Mock 模式，继续演示');
     setState(() {
       _settings.useMock = true;
@@ -521,6 +534,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _settings.simulateDrop = false;
       _failure = null;
     });
+    _removeInterruptedSnapshot(partial);
     // 降级切换到 Mock 也要持久化，否则重启会回到真实 API 模式
     unawaited(_saveUseMock());
     _controller.text = AppL10n.of(context).fallbackUserPrompt;

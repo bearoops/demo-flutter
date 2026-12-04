@@ -302,6 +302,109 @@ void main() {
     );
   });
 
+  testWidgets('错误后 Mock 降级：半截快照被清掉，不与新回复叠加', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+
+    // 模拟一次必然失败的请求（未知错误不可重试，直接进错误卡片）
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟错误类型（D9）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('unknown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试降级');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('[生成中断]'), findsOneWidget);
+
+    // Mock 降级：应先清掉中断快照，再跑一次完整回复
+    await tester.tap(find.text('Mock 降级'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('[生成中断]'),
+      findsNothing,
+      reason: '降级后不应再保留中断快照',
+    );
+    expect(
+      find.textContaining('这是一段先生成的内容'),
+      findsNothing,
+      reason: '半截内容不该残留在历史里（它没有被新回复覆盖）',
+    );
+    expect(
+      find.textContaining('这是一段 Mock 流式回复'),
+      findsOneWidget,
+      reason: '降级后应有一条完整的 Mock 回复',
+    );
+  });
+
+  testWidgets('出错后切英文再重试，中断快照依然能被清掉', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟错误类型（D9）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('unknown'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试语言切换');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pumpAndSettle();
+    expect(find.textContaining('[生成中断]'), findsOneWidget);
+
+    // 报错后再切英文：快照里的前缀仍是中文，重试时不能靠当前语言去匹配
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ui.SwitchListTile).first); // English
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+
+    await tester.tap(find.text('Retry'));
+    // 英文续传 prompt 更长 → Mock 分块更多，多等一会儿把流跑完
+    for (var i = 0; i < 120; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('[生成中断]'),
+      findsNothing,
+      reason: '中文前缀的快照也应被识别并清掉',
+    );
+    expect(
+      find.textContaining('[Interrupted]'),
+      findsNothing,
+      reason: '英文前缀同样不该出现',
+    );
+  });
+
   testWidgets('设置页可切换英文界面', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));
