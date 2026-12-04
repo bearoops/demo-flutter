@@ -95,10 +95,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // 本轮请求的 token 用量（真实 API 或 Mock 估算）
   TokenUsage? _currentUsage;
 
-  // 真实 API 配置：编译期 dart-define 作为默认值，App 内设置页可覆盖并持久化。
-  // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
-  //             --dart-define=LLM_API_KEY=xxx \
-  //             --dart-define=LLM_MODEL=deepseek-flash
+  // 真实 API 默认值（仅作为 App 内配置的回退，用户填写后覆盖并持久化）。
   static const ApiConfig _defaultApiConfig = ApiConfig(
     baseUrl: String.fromEnvironment('LLM_BASE_URL'),
     apiKey: String.fromEnvironment('LLM_API_KEY'),

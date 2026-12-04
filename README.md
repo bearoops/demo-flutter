@@ -59,18 +59,9 @@ git add docs/ && git commit -m "chore: 更新 Web 演示包"
 
 ### 接入真实大模型 API
 
-**方式一（推荐）：App 内配置** —— 右上角 ⚙️ → 关闭 Mock → 填写 Base URL / API Key / 模型名 → 点右上角「保存」生效，配置会本地持久化，重启 App 保留；直接返回不保存。输入框下方有脱敏摘要（`sk-a••••mnop`）便于确认。
+右上角 ⚙️ → 关闭 Mock → 填写 Base URL / API Key / 模型名 → 点右上角「保存」生效，配置会本地持久化，重启 App 保留；直接返回不保存。输入框下方有脱敏摘要（`sk-a••••mnop`）便于确认。
 
 > 如果关闭了 Mock 但没填 Base URL / API Key，点发送会直接拦截并弹出「去设置」引导，不会把当前输入写成一条用户消息。
-
-**方式二：编译期注入** —— 通过 `--dart-define` 传入，作为 App 内配置的默认值/回退（Key 不写入代码）：
-
-```bash
-flutter run \
-  --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
-  --dart-define=LLM_API_KEY=你的key \
-  --dart-define=LLM_MODEL=deepseek-flash
-```
 
 兼容任何 OpenAI 格式的流式接口（智谱 GLM / DeepSeek / OpenAI 等）。
 
