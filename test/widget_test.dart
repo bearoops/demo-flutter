@@ -478,4 +478,20 @@ void main() {
     expect(find.byType(SettingsPage), findsOneWidget,
         reason: '点「去设置」应直接打开设置页');
   });
+
+  testWidgets('微信大字体设置下文字缩放被锁定，按钮不变形', (tester) async {
+    // 模拟微信「字体大小」把系统 textScaler 调到 2 倍
+    await tester.pumpWidget(
+      ui.MediaQuery(
+        data: ui.MediaQueryData(textScaler: ui.TextScaler.linear(2.0)),
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // MaterialApp.builder 用 withNoTextScaling 覆盖，App 内部应为 1.0
+    final context = tester.element(find.text('流式 AI 对话'));
+    expect(ui.MediaQuery.textScalerOf(context), ui.TextScaler.linear(1.0),
+        reason: 'App 内必须锁定文字缩放，否则微信大字体下按钮会被撑变形');
+  });
 }

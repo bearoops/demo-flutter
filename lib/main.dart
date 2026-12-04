@@ -45,6 +45,12 @@ class _MyAppState extends State<MyApp> {
           colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
           useMaterial3: true,
         ),
+        // 微信内置 WebView 会读取微信「字体大小」设置并放大页面文字，
+        // 导致 Flutter 按钮/间距变形（截图里按钮被撑成大圆形）。
+        // 锁定 textScaler 为 1.0，保证 Demo 在任何微信字号设置下样式一致。
+        builder: (context, child) => MediaQuery.withNoTextScaling(
+          child: child ?? const SizedBox.shrink(),
+        ),
         home: const ChatPage(),
       ),
     );
