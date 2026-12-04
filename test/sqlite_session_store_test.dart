@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:demo_flutter/session_store.dart';
 import 'package:demo_flutter/sqlite_session_store.dart';
+import 'package:demo_flutter/sse_client.dart';
 
 void main() {
   setUpAll(() {
@@ -89,5 +92,267 @@ void main() {
 
     await store.clearAll();
     expect(await store.loadDraft(), isNull);
+  });
+
+  group('消息级增量存储', () {
+    test('appendMessage 不需要先 saveSession，会自动建会话元数据', () async {
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'user',
+          content: '你好',
+          timestamp: DateTime(2026, 12, 3, 10),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 10),
+      );
+
+      final loaded = await store.loadSession('s1');
+      expect(loaded, isNotNull);
+      expect(loaded!.messages.single.content, '你好');
+      expect(loaded.updatedAt, DateTime(2026, 12, 3, 10));
+    });
+
+    test('连续追加保持写入顺序，且 updatedAt 跟随最后一条', () async {
+      final base = DateTime(2026, 12, 3, 10);
+      await store.appendMessage(
+        's1',
+        StoredMessage(role: 'user', content: '第 1 条', timestamp: base),
+        updatedAt: base,
+      );
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'assistant',
+          content: '第 2 条',
+          timestamp: base.add(const Duration(seconds: 1)),
+        ),
+        updatedAt: base.add(const Duration(seconds: 1)),
+      );
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'user',
+          content: '第 3 条',
+          timestamp: base.add(const Duration(seconds: 2)),
+        ),
+        updatedAt: base.add(const Duration(seconds: 2)),
+      );
+
+      final loaded = await store.loadSession('s1');
+      expect(
+        loaded!.messages.map((m) => m.content),
+        ['第 1 条', '第 2 条', '第 3 条'],
+      );
+      expect(loaded.updatedAt, base.add(const Duration(seconds: 2)));
+    });
+
+    test('appendMessage 不会重写已有消息（只增不改）', () async {
+      await store.saveSession(makeSession('s1', DateTime(2026, 12, 3, 9)));
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'user',
+          content: '追加的一条',
+          timestamp: DateTime(2026, 12, 3, 10),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 10),
+      );
+
+      final loaded = await store.loadSession('s1');
+      expect(loaded!.messages.length, 3);
+      expect(loaded.messages.first.content, '问题 s1');
+      expect(loaded.messages.last.content, '追加的一条');
+    });
+
+    test('token 用量随消息落盘并能读回', () async {
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'assistant',
+          content: '带用量的回复',
+          timestamp: DateTime(2026, 12, 3, 10),
+          usage: const TokenUsage(
+            promptTokens: 11,
+            completionTokens: 22,
+            totalTokens: 33,
+            estimated: true,
+          ),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 10),
+      );
+
+      final usage = (await store.loadSession('s1'))!.messages.single.usage;
+      expect(usage, isNotNull);
+      expect(usage!.promptTokens, 11);
+      expect(usage.completionTokens, 22);
+      expect(usage.totalTokens, 33);
+      expect(usage.estimated, isTrue);
+    });
+
+    test('没有 usage 的消息读回时 usage 为 null', () async {
+      await store.appendMessage(
+        's1',
+        StoredMessage(
+          role: 'user',
+          content: '无用量',
+          timestamp: DateTime(2026, 12, 3, 10),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 10),
+      );
+
+      expect((await store.loadSession('s1'))!.messages.single.usage, isNull);
+    });
+
+    test('saveSession 全量覆盖会清掉旧消息行', () async {
+      final base = DateTime(2026, 12, 3, 10);
+      await store.appendMessage(
+        's1',
+        StoredMessage(role: 'user', content: 'A', timestamp: base),
+        updatedAt: base,
+      );
+      await store.appendMessage(
+        's1',
+        StoredMessage(role: 'assistant', content: 'B', timestamp: base),
+        updatedAt: base,
+      );
+
+      await store.saveSession(
+        StoredSession(
+          id: 's1',
+          messages: [
+            StoredMessage(role: 'user', content: '只剩这一条', timestamp: base),
+          ],
+          updatedAt: base,
+        ),
+      );
+
+      final loaded = await store.loadSession('s1');
+      expect(loaded!.messages.map((m) => m.content), ['只剩这一条']);
+    });
+
+    test('deleteSession 会同时删掉消息行', () async {
+      await store.saveSession(makeSession('s1', DateTime(2026, 12, 3)));
+      await store.deleteSession('s1');
+
+      final rows = await db.query('messages', where: 'session_id = ?',
+          whereArgs: ['s1']);
+      expect(rows, isEmpty);
+    });
+
+    test('loadAllSessions 一次查出多条会话各自的消息', () async {
+      await store.saveSession(makeSession('s1', DateTime(2026, 12, 1)));
+      await store.saveSession(makeSession('s2', DateTime(2026, 12, 2)));
+      await store.appendMessage(
+        's2',
+        StoredMessage(
+          role: 'user',
+          content: 's2 追加',
+          timestamp: DateTime(2026, 12, 2, 12),
+        ),
+        updatedAt: DateTime(2026, 12, 2, 12),
+      );
+
+      final sessions = await store.loadAllSessions();
+      expect(sessions.map((s) => s.id), ['s2', 's1']);
+      expect(sessions.first.messages.length, 3);
+      expect(sessions.first.messages.last.content, 's2 追加');
+      expect(sessions.last.messages.length, 2);
+    });
+  });
+
+  group('v1 整包表迁移', () {
+    Future<void> createLegacyDb() async {
+      await db.close();
+      db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+      await db.execute('''
+        CREATE TABLE sessions (
+          id TEXT PRIMARY KEY,
+          payload TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE draft (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload TEXT NOT NULL
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX idx_sessions_updated_at ON sessions(updated_at DESC)',
+      );
+      store = SqliteSessionStore(db);
+    }
+
+    test('旧 payload 摊平成消息行后仍能完整读回', () async {
+      await createLegacyDb();
+      final legacy = makeSession('legacy', DateTime(2026, 12, 3, 10));
+      await db.insert('sessions', {
+        'id': legacy.id,
+        'payload': jsonEncode(legacy.toJson()),
+        'updated_at': legacy.updatedAt.millisecondsSinceEpoch,
+      });
+
+      await SqliteSessionStore.createTables(db);
+
+      final loaded = await store.loadSession('legacy');
+      expect(loaded, isNotNull);
+      expect(loaded!.messages.map((m) => m.content), ['问题 legacy', '回复 legacy']);
+      expect(loaded.updatedAt, DateTime(2026, 12, 3, 10));
+    });
+
+    test('迁移后继续追加消息走增量路径', () async {
+      await createLegacyDb();
+      final legacy = makeSession('legacy', DateTime(2026, 12, 3, 10));
+      await db.insert('sessions', {
+        'id': legacy.id,
+        'payload': jsonEncode(legacy.toJson()),
+        'updated_at': legacy.updatedAt.millisecondsSinceEpoch,
+      });
+      await SqliteSessionStore.createTables(db);
+
+      await store.appendMessage(
+        'legacy',
+        StoredMessage(
+          role: 'user',
+          content: '迁移后追加',
+          timestamp: DateTime(2026, 12, 3, 11),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 11),
+      );
+
+      final loaded = await store.loadSession('legacy');
+      expect(loaded!.messages.length, 3);
+      expect(loaded.messages.last.content, '迁移后追加');
+    });
+
+    test('损坏的 payload 行被丢弃，不影响其他会话', () async {
+      await createLegacyDb();
+      final good = makeSession('good', DateTime(2026, 12, 2));
+      await db.insert('sessions', {
+        'id': 'good',
+        'payload': jsonEncode(good.toJson()),
+        'updated_at': good.updatedAt.millisecondsSinceEpoch,
+      });
+      await db.insert('sessions', {
+        'id': 'broken',
+        'payload': '{not json',
+        'updated_at': DateTime(2026, 12, 3).millisecondsSinceEpoch,
+      });
+
+      await SqliteSessionStore.createTables(db);
+
+      final sessions = await store.loadAllSessions();
+      expect(sessions.map((s) => s.id), ['good']);
+      expect(sessions.single.messages.length, 2);
+    });
+
+    test('重复调用 createTables 是幂等的', () async {
+      await store.saveSession(makeSession('s1', DateTime(2026, 12, 3)));
+      await SqliteSessionStore.createTables(db);
+      await SqliteSessionStore.createTables(db);
+
+      final loaded = await store.loadSession('s1');
+      expect(loaded!.messages.length, 2);
+    });
   });
 }

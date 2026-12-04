@@ -104,6 +104,14 @@ class StoredDraft {
 /// 会话存储抽象（便于测试与替换实现）。
 abstract class SessionStore {
   Future<void> saveSession(StoredSession session);
+
+  /// 增量追加一条消息（SQLite 实现不会重写整条会话）。
+  Future<void> appendMessage(
+    String sessionId,
+    StoredMessage message, {
+    required DateTime updatedAt,
+  });
+
   Future<StoredSession?> loadSession(String id);
   Future<List<StoredSession>> loadAllSessions();
   Future<void> deleteSession(String id);
@@ -135,6 +143,23 @@ class SharedPrefsSessionStore implements SessionStore {
   Future<void> saveSession(StoredSession session) async {
     await _prefs.setString(_keyFor(session.id), jsonEncode(session.toJson()));
     await _addToIndex(session.id);
+  }
+
+  @override
+  Future<void> appendMessage(
+    String sessionId,
+    StoredMessage message, {
+    required DateTime updatedAt,
+  }) async {
+    // Web / 无 SQLite 环境仍整包读写；SQLite 实现才是真正增量写入。
+    final existing = await loadSession(sessionId);
+    final session = existing ??
+        StoredSession(id: sessionId, messages: const [], updatedAt: updatedAt);
+    await saveSession(StoredSession(
+      id: sessionId,
+      messages: [...session.messages, message],
+      updatedAt: updatedAt,
+    ));
   }
 
   @override
@@ -218,6 +243,20 @@ class InMemorySessionStore implements SessionStore {
   @override
   Future<void> saveSession(StoredSession session) async {
     _sessions[session.id] = session;
+  }
+
+  @override
+  Future<void> appendMessage(
+    String sessionId,
+    StoredMessage message, {
+    required DateTime updatedAt,
+  }) async {
+    final existing = _sessions[sessionId];
+    _sessions[sessionId] = StoredSession(
+      id: sessionId,
+      messages: [...?existing?.messages, message],
+      updatedAt: updatedAt,
+    );
   }
 
   @override
