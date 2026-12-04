@@ -1,9 +1,23 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:demo_flutter/retry_client.dart';
 import 'package:demo_flutter/sse_client.dart';
+
+/// 可控随机源：nextDouble 固定返回给定值，便于断言抖动边界。
+/// Random 是抽象类（工厂构造），这里 implements 并提供最小实现。
+class FixedRandom implements Random {
+  final double value;
+  FixedRandom(this.value);
+  @override
+  double nextDouble() => value;
+  @override
+  int nextInt(int max) => 0;
+  @override
+  bool nextBool() => false;
+}
 
 void main() {
   group('RetryConfig 退避计算', () {
@@ -29,6 +43,53 @@ void main() {
     });
   });
 
+  group('RetryConfig jitter 抖动', () {
+    const config = RetryConfig(
+      initialDelay: Duration(milliseconds: 500),
+      backoffFactor: 2.0,
+      maxDelay: Duration(seconds: 10),
+      jitterFactor: 0.2,
+    );
+
+    test('jitterFactor=0 时退避精确无抖动', () {
+      const noJitter = RetryConfig(
+        initialDelay: Duration(milliseconds: 500),
+        jitterFactor: 0,
+      );
+      expect(
+        noJitter.delayForWithJitter(1, FixedRandom(1.0)),
+        const Duration(milliseconds: 500),
+      );
+    });
+
+    test('抖动下界：随机值 0 → 基础值 ×(1-20%)', () {
+      // 第 2 次基础 1000ms，下限 800ms
+      expect(
+        config.delayForWithJitter(2, FixedRandom(0.0)),
+        const Duration(milliseconds: 800),
+      );
+    });
+
+    test('抖动上界：随机值接近 1 → 基础值 ×(1+20%)', () {
+      // 第 2 次基础 1000ms，上限约 1200ms（nextDouble<1，故略小于）
+      final upper = config.delayForWithJitter(2, FixedRandom(0.999999));
+      expect(upper.inMilliseconds, greaterThanOrEqualTo(1199));
+      expect(upper.inMilliseconds, lessThanOrEqualTo(1200));
+    });
+
+    test('抖动后不超过 maxDelay 上限', () {
+      // 第 3 次基础 2000ms，加 20% 是 2400ms，但 maxDelay=... 另设
+      const capped = RetryConfig(
+        initialDelay: Duration(milliseconds: 500),
+        backoffFactor: 2.0,
+        maxDelay: Duration(milliseconds: 1000),
+        jitterFactor: 0.5,
+      );
+      final d = capped.delayForWithJitter(3, FixedRandom(0.999999));
+      expect(d.inMilliseconds, lessThanOrEqualTo(1000));
+    });
+  });
+
   group('RetryingSseClient 断流重试', () {
     test('断网一次后自动重试，已收内容不丢失', () async {
       final events = <RetryEvent>[];
@@ -45,11 +106,9 @@ void main() {
         onRetry: events.add,
       );
 
-      final deltas = await client
-          .streamChat([
-            {'role': 'user', 'content': '测试'},
-          ])
-          .toList();
+      final deltas = await client.streamChat([
+        {'role': 'user', 'content': '测试'},
+      ]).toList();
 
       // 关键验收：有内容产出，且触发了 1 次重试
       expect(deltas, isNotEmpty);
@@ -70,16 +129,16 @@ void main() {
       );
 
       expect(
-        () async => await client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
-        throwsA(isA<RetryExhaustedException>().having(
-          (e) => e.partialContent,
-          'partialContent',
-          contains('半截内容'),
-        )),
+        () async => await client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
+        throwsA(
+          isA<RetryExhaustedException>().having(
+            (e) => e.partialContent,
+            'partialContent',
+            contains('半截内容'),
+          ),
+        ),
       );
     });
 
@@ -93,22 +152,24 @@ void main() {
         ),
       );
 
-      await client
-          .streamChat([
-            {'role': 'user', 'content': '问题'},
-          ])
-          .toList();
+      await client.streamChat([
+        {'role': 'user', 'content': '问题'},
+      ]).toList();
 
       // 第二次请求应包含上次收到的半截内容和续传指令
       expect(recorder.messagesPerCall.length, 2);
       final secondCall = recorder.messagesPerCall[1];
       expect(
-        secondCall.any((m) => m['role'] == 'assistant' && m['content']!.contains('半截')),
+        secondCall.any(
+          (m) => m['role'] == 'assistant' && m['content']!.contains('半截'),
+        ),
         isTrue,
         reason: '重试应把已收内容作为 assistant 消息回传',
       );
       expect(
-        secondCall.any((m) => m['content'] == RetryingSseClient.defaultResumePrompt),
+        secondCall.any(
+          (m) => m['content'] == RetryingSseClient.defaultResumePrompt,
+        ),
         isTrue,
         reason: '重试应包含续传指令',
       );
@@ -131,11 +192,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<HttpException>()),
       );
 
@@ -156,11 +215,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<HttpException>()),
       );
 
@@ -182,11 +239,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<RetryExhaustedException>()),
       );
 
@@ -207,11 +262,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<RetryExhaustedException>()),
       );
 
@@ -229,11 +282,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<StateError>()),
       );
 

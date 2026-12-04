@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'network_errors.dart';
 import 'sse_client.dart';
@@ -18,7 +19,8 @@ class RetryEvent {
   });
 
   @override
-  String toString() => '第 $attempt 次重试（等待 ${delay.inMilliseconds}ms，'
+  String toString() =>
+      '第 $attempt 次重试（等待 ${delay.inMilliseconds}ms，'
       '已收 $receivedChars 字符）: $error';
 }
 
@@ -56,18 +58,43 @@ class RetryConfig {
   final double backoffFactor; // 指数因子（1.0 = 固定间隔）
   final Duration maxDelay; // 退避上限
 
+  /// 抖动比例：在指数退避基础上加 ±[jitterFactor] 的随机偏移，
+  /// 避免多个客户端被限流后按完全相同的节奏同时重试（惊群）。
+  /// 默认 0.2（±20%）；设为 0 可关闭抖动。
+  final double jitterFactor;
+
   const RetryConfig({
     this.maxRetries = 3,
     this.initialDelay = const Duration(milliseconds: 500),
     this.backoffFactor = 2.0,
     this.maxDelay = const Duration(seconds: 4),
+    this.jitterFactor = 0.2,
   });
 
-  /// 计算第 [attempt] 次重试的退避时长（指数退避 + 上限）。
+  /// 计算第 [attempt] 次重试的**基础**退避时长（指数退避 + 上限，无抖动）。
+  /// 保留精确值便于测试与展示基准；实际等待用 [delayForWithJitter]。
   Duration delayFor(int attempt) {
     final ms = initialDelay.inMilliseconds * _pow(backoffFactor, attempt - 1);
     final capped = ms > maxDelay.inMilliseconds ? maxDelay.inMilliseconds : ms;
     return Duration(milliseconds: capped.round());
+  }
+
+  /// 带抖动的退避时长：基础值 × (1 + U(-jitterFactor, +jitterFactor))，
+  /// 结果再夹到 [0, maxDelay] 内。
+  ///
+  /// [random] 可注入以便测试（默认新建 `Random()`）。
+  Duration delayForWithJitter(int attempt, [Random? random]) {
+    final baseMs = delayFor(attempt).inMilliseconds;
+    if (jitterFactor <= 0 || baseMs == 0) {
+      return Duration(milliseconds: baseMs);
+    }
+    final rnd = random ?? Random();
+    // nextDouble() ∈ [0,1) → offset ∈ [-jitter, +jitter)
+    final offset = (rnd.nextDouble() * 2 - 1) * jitterFactor;
+    final jittered = (baseMs * (1 + offset)).round();
+    // 抖动后不允许超过上限，也不低于 0
+    final capped = jittered.clamp(0, maxDelay.inMilliseconds);
+    return Duration(milliseconds: capped);
   }
 
   double _pow(double base, int exponent) {
@@ -138,13 +165,15 @@ class RetryingSseClient implements SseChatClient {
         }
 
         attempt++;
-        final delay = config.delayFor(attempt);
-        onRetry?.call(RetryEvent(
-          attempt: attempt,
-          delay: delay,
-          error: e,
-          receivedChars: received.length,
-        ));
+        final delay = config.delayForWithJitter(attempt);
+        onRetry?.call(
+          RetryEvent(
+            attempt: attempt,
+            delay: delay,
+            error: e,
+            receivedChars: received.length,
+          ),
+        );
 
         await Future<void>.delayed(delay);
 
@@ -165,7 +194,9 @@ class RetryingSseClient implements SseChatClient {
     String partial,
   ) {
     // 移除上一次的续传上下文，避免多次重试时累积
-    messages.removeWhere((m) => m['role'] == 'assistant' && m['content'] == partial);
+    messages.removeWhere(
+      (m) => m['role'] == 'assistant' && m['content'] == partial,
+    );
     messages.removeWhere((m) => m['content'] == resumePrompt);
 
     messages.add({'role': 'assistant', 'content': partial});
@@ -173,8 +204,7 @@ class RetryingSseClient implements SseChatClient {
   }
 
   /// 续传指令（公开常量，Mock 用它识别续传场景）。
-  static const String defaultResumePrompt =
-      '（上一条回复因网络中断，请从中断处继续，不要重复已生成的内容。）';
+  static const String defaultResumePrompt = '（上一条回复因网络中断，请从中断处继续，不要重复已生成的内容。）';
 }
 
 /// 重试耗尽异常：携带已收内容，便于 UI 保留半截回复。
@@ -218,9 +248,7 @@ class FlakyMockSseClient implements SseChatClient {
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     final streamIndex = _streamCount++;
-    final isResume = messages.any(
-      (m) => m['content'] == resumePrompt,
-    );
+    final isResume = messages.any((m) => m['content'] == resumePrompt);
 
     final allChunks = _chunks(replyBuilder?.call('') ?? _reply);
     final chunks = isResume ? allChunks.sublist(_safeResumeIndex) : allChunks;
@@ -237,18 +265,21 @@ class FlakyMockSseClient implements SseChatClient {
       yield chunks[i];
     }
 
-    onUsage?.call(TokenUsage(
-      promptTokens: 0,
-      completionTokens: (replyBuilder?.call('') ?? _reply).length,
-      totalTokens: (replyBuilder?.call('') ?? _reply).length,
-      estimated: true,
-    ));
+    onUsage?.call(
+      TokenUsage(
+        promptTokens: 0,
+        completionTokens: (replyBuilder?.call('') ?? _reply).length,
+        totalTokens: (replyBuilder?.call('') ?? _reply).length,
+        estimated: true,
+      ),
+    );
   }
 
   /// 续传起点：跳过已生成的 chunk 数（failAtIndex + 1）。
   int get _safeResumeIndex => (failAtIndex + 1).clamp(0, 1000);
 
-  static const String _reply = '这是一段测试断流重试的回复。'
+  static const String _reply =
+      '这是一段测试断流重试的回复。'
       '即使中途网络断开，已收到的内容也会保留，'
       '重连后从中断处继续生成，不会让用户看到的内容丢失。';
 
