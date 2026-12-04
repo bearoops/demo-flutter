@@ -102,46 +102,6 @@ void main() {
     });
   });
 
-  group('insertResumeContext', () {
-    test('把半截回复插到当前 user 消息之前', () {
-      final base = [
-        {'role': 'system', 'content': 'system'},
-        {'role': 'user', 'content': '上一问'},
-        {'role': 'assistant', 'content': '上一答'},
-        {'role': 'user', 'content': '请从中断处继续'},
-      ];
-
-      final result = insertResumeContext(base, '半截回复');
-
-      expect(result.map((m) => m['role']), [
-        'system',
-        'user',
-        'assistant',
-        'assistant',
-        'user',
-      ]);
-      expect(result[3]['content'], '半截回复');
-      expect(result.last['content'], '请从中断处继续');
-    });
-
-    test('不修改传入的列表', () {
-      final base = [
-        {'role': 'user', 'content': '问题'},
-      ];
-
-      insertResumeContext(base, '半截');
-
-      expect(base, hasLength(1));
-    });
-
-    test('partial 为空时原样返回', () {
-      final base = [
-        {'role': 'user', 'content': '问题'},
-      ];
-
-      final result = insertResumeContext(base, '   ');
-
-      expect(result, base);
-    });
-  });
+  // 续传上下文（assistant partial + 续传指令）由 RetryingSseClient 统一构造，
+  // 覆盖在 retry_client_test.dart 的「续传上下文」用例里。
 }

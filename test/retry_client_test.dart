@@ -143,7 +143,7 @@ void main() {
     });
 
     test('重试时会把已收内容作为 assistant 消息续传', () async {
-      final recorder = _RecordingClient(failOnce: true);
+      final recorder = _RecordingClient(failTimes: 1);
       final client = RetryingSseClient(
         inner: recorder,
         config: const RetryConfig(
@@ -172,6 +172,143 @@ void main() {
         ),
         isTrue,
         reason: '重试应包含续传指令',
+      );
+    });
+
+    test('多次重试不累积续传上下文（H2）', () async {
+      // 每轮 yield 新的一段再失败：partial 逐轮变长，正是旧实现里
+      // 「用当前 partial 去 removeWhere 匹配不到旧 partial」的触发条件。
+      final recorder = _RecordingClient(failTimes: 3, chunks: ['甲', '乙', '丙']);
+      final client = RetryingSseClient(
+        inner: recorder,
+        config: const RetryConfig(
+          maxRetries: 2,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await expectLater(
+        client.streamChat([
+          {'role': 'system', 'content': 'sys'},
+          {'role': 'user', 'content': '问题'},
+        ]).toList(),
+        throwsA(isA<RetryExhaustedException>()),
+      );
+
+      expect(recorder.messagesPerCall.length, 3, reason: '首次 + 2 次重试');
+      // 第 1 次没有续传上下文；第 2/3 次**各自恰好一组**，不会叠加
+      for (var i = 0; i < 3; i++) {
+        final messages = recorder.messagesPerCall[i];
+        final assistantCount =
+            messages.where((m) => m['role'] == 'assistant').length;
+        final resumeCount = messages
+            .where((m) => m['content'] == RetryingSseClient.defaultResumePrompt)
+            .length;
+        final expected = i == 0 ? 0 : 1;
+        expect(assistantCount, expected, reason: '第 ${i + 1} 次请求的 partial 数量');
+        expect(resumeCount, expected, reason: '第 ${i + 1} 次请求的续传指令数量');
+      }
+
+      // 每次重试带的都是「当时」的完整累积内容，没有更早的残片
+      expect(
+        recorder.messagesPerCall[1]
+            .firstWhere((m) => m['role'] == 'assistant')['content'],
+        '甲',
+      );
+      expect(
+        recorder.messagesPerCall[2]
+            .firstWhere((m) => m['role'] == 'assistant')['content'],
+        '甲乙',
+      );
+    });
+
+    test('initialPartial 让首次请求就带上续传上下文，重试仍只有一组', () async {
+      // 手动重试 / 冷启动续传：调用方已有半截内容，直接作为种子传入；
+      // 续传指令也由调用方放在末尾（输入框里的「请从中断处继续」），
+      // 重试层只负责把 partial 插到它前面。
+      final recorder = _RecordingClient(failTimes: 1, chunks: ['继续']);
+      final client = RetryingSseClient(
+        inner: recorder,
+        initialPartial: '半截',
+        config: const RetryConfig(
+          maxRetries: 1,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await client.streamChat([
+        {'role': 'system', 'content': 'sys'},
+        {'role': 'user', 'content': '问题'},
+        {'role': 'user', 'content': '请从中断处继续'},
+      ]).toList();
+
+      // 首次请求：partial = 种子，插在续传指令之前，不额外追加指令
+      final first = recorder.messagesPerCall[0];
+      expect(first.map((m) => m['role']), ['system', 'user', 'assistant', 'user']);
+      expect(first[2]['content'], '半截');
+      expect(first.last['content'], '请从中断处继续');
+      expect(
+        first.where((m) => m['content'] == RetryingSseClient.defaultResumePrompt),
+        isEmpty,
+        reason: '调用方已有续传指令，重试层不应再追加一条',
+      );
+
+      // 重试请求：partial 换成「种子 + 本次新收到的内容」，仍只有一组
+      final second = recorder.messagesPerCall[1];
+      expect(second.map((m) => m['role']), ['system', 'user', 'assistant', 'user']);
+      expect(second[2]['content'], '半截继续');
+      expect(second.last['content'], '请从中断处继续');
+      // 原始历史（user 问题）只出现一次，没有被续传上下文挤掉或复制
+      expect(second.where((m) => m['content'] == '问题').length, 1);
+    });
+
+    test('冷启动续传：历史里同一段半截回复不会重复出现', () async {
+      // 冷启动时中断的回复已带 [生成中断] 前缀落盘，buildChatMessages 剥掉
+      // 前缀后历史末尾就是这半截内容；种子必须替换它而不是再插一份。
+      final recorder = _RecordingClient(failTimes: 1, chunks: ['继续']);
+      final client = RetryingSseClient(
+        inner: recorder,
+        initialPartial: '半截',
+        config: const RetryConfig(
+          maxRetries: 1,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await client.streamChat([
+        {'role': 'user', 'content': '问题'},
+        {'role': 'assistant', 'content': '半截'},
+        {'role': 'user', 'content': '请从中断处继续'},
+      ]).toList();
+
+      final first = recorder.messagesPerCall[0];
+      expect(first.map((m) => m['role']), ['user', 'assistant', 'user']);
+      expect(first[1]['content'], '半截');
+      expect(first.where((m) => m['role'] == 'assistant').length, 1);
+    });
+
+    test('重试耗尽时 partialContent 包含 initialPartial 种子', () async {
+      final recorder = _RecordingClient(failTimes: 2, chunks: ['续', '写']);
+      final client = RetryingSseClient(
+        inner: recorder,
+        initialPartial: '半截',
+        config: const RetryConfig(
+          maxRetries: 1,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+      );
+
+      await expectLater(
+        client.streamChat([
+          {'role': 'user', 'content': '问题'},
+        ]).toList(),
+        throwsA(
+          isA<RetryExhaustedException>().having(
+            (e) => e.partialContent,
+            'partialContent',
+            '半截续写',
+          ),
+        ),
       );
     });
   });
@@ -317,21 +454,24 @@ class _AlwaysFailClient implements SseChatClient {
   }
 }
 
-/// 记录每次收到的 messages，第一次失败后第二次成功。
+/// 记录每次收到的 messages；前 [failTimes] 次先 yield 半截内容再抛错。
 class _RecordingClient implements SseChatClient {
-  final bool failOnce;
+  final int failTimes;
+
+  /// 每次失败前 yield 的片段（按调用序号取，越界则复用最后一个）。
+  final List<String> chunks;
   final List<List<Map<String, String>>> messagesPerCall = [];
   int _callCount = 0;
 
-  _RecordingClient({this.failOnce = false});
+  _RecordingClient({this.failTimes = 0, this.chunks = const ['半截内容']});
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     messagesPerCall.add(List<Map<String, String>>.from(messages));
     final call = _callCount++;
-    if (failOnce && call == 0) {
-      yield '半截内容';
-      throw SocketException('模拟断网');
+    if (call < failTimes) {
+      yield chunks[call < chunks.length ? call : chunks.length - 1];
+      throw SocketException('模拟断网（第 ${call + 1} 次连接）');
     }
     yield '续传内容';
   }

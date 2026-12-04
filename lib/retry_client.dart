@@ -126,23 +126,41 @@ class RetryingSseClient implements SseChatClient {
   /// 续传指令（可本地化）。
   final String resumePrompt;
 
+  /// 本轮请求开始前**已经生成好的半截内容**（手动重试 / 冷启动续传时传入）。
+  ///
+  /// 有了它，续传上下文的构造只有这里一处：首次请求就会带上
+  /// `assistant: partial` + 续传指令，后续自动重试只是把 partial 换成更长
+  /// 的累积内容，不会出现「调用方插一份、重试层再插一份」的重复。
+  final String initialPartial;
+
   RetryingSseClient({
     required this.inner,
     this.config = const RetryConfig(),
     this.onRetry,
     this.shouldRetry = defaultShouldRetry,
     this.resumePrompt = defaultResumePrompt,
+    this.initialPartial = '',
   });
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
-    final received = StringBuffer();
-    final effectiveMessages = List<Map<String, String>>.from(messages);
+    // 原始请求快照（拷贝一份，不受调用方后续修改影响）。
+    // 每轮重试都从它重建请求体，绝不就地累加续传上下文 —— 否则第 2 次
+    // 重试会同时带着旧 partial、旧续传指令和新 partial（H2）。
+    final baseMessages = [
+      for (final message in messages) Map<String, String>.from(message),
+    ];
+    final received = StringBuffer(initialPartial);
     var attempt = 0;
 
     while (true) {
+      // 每轮新建列表：第 N 次重试与第 1 次的差别只有 partial 更长。
+      final requestMessages = received.isEmpty
+          ? baseMessages
+          : _withResumeContext(baseMessages, received.toString());
+
       try {
-        await for (final delta in inner.streamChat(effectiveMessages)) {
+        await for (final delta in inner.streamChat(requestMessages)) {
           received.write(delta);
           yield delta; // 实时推送，已收内容不缓存到最后
         }
@@ -176,31 +194,49 @@ class RetryingSseClient implements SseChatClient {
         );
 
         await Future<void>.delayed(delay);
-
-        // 关键：把已收内容作为 assistant 消息续传
-        if (received.isNotEmpty) {
-          _appendResumeContext(effectiveMessages, received.toString());
-        }
+        // 无需在此追加续传上下文：下一轮开头会用最新的 received 重建。
       }
     }
   }
 
-  /// 在消息列表末尾追加「已生成的半截回复」，让模型接着写。
+  /// 用「原始请求 + 当前已收内容」拼出本轮请求。
   ///
-  /// 不引入自定义字段 —— 续传标记就是普通 user 消息文本，
-  /// 这样真实 API（只认 role/content）和 Mock 都能正确处理。
-  void _appendResumeContext(
-    List<Map<String, String>> messages,
+  /// 纯函数：不改入参，所以重试多少次都只会有**一组** partial + 续传指令。
+  ///
+  /// 两种入口的形状不同（都只插一次，绝不叠加）：
+  /// - 手动 / 冷启动续传（[initialPartial] 非空）：调用方已在末尾放了一条
+  ///   续传指令，把 partial 插到它**前面**即可，不再追加第二条指令；
+  /// - 纯自动重试：末尾是用户的原始问题，追加 `partial` + 续传指令，
+  ///   让模型明确「接着写、别重复」。
+  List<Map<String, String>> _withResumeContext(
+    List<Map<String, String>> base,
     String partial,
   ) {
-    // 移除上一次的续传上下文，避免多次重试时累积
-    messages.removeWhere(
-      (m) => m['role'] == 'assistant' && m['content'] == partial,
-    );
-    messages.removeWhere((m) => m['content'] == resumePrompt);
+    final result = [
+      for (final message in base) Map<String, String>.from(message),
+    ];
 
-    messages.add({'role': 'assistant', 'content': partial});
-    messages.add({'role': 'user', 'content': resumePrompt});
+    if (initialPartial.isNotEmpty &&
+        result.isNotEmpty &&
+        result.last['role'] == 'user') {
+      final last = result.removeLast();
+      // 冷启动续传时这半截回复已经随会话落过盘（带 `[生成中断]` 前缀，
+      // buildChatMessages 会剥掉），按精确值去掉，避免 partial 出现两份。
+      while (result.isNotEmpty &&
+          result.last['role'] == 'assistant' &&
+          result.last['content'] == partial) {
+        result.removeLast();
+      }
+      result.add({'role': 'assistant', 'content': partial});
+      result.add(last);
+      return result;
+    }
+
+    // 不引入自定义字段 —— 续传标记就是普通 user 消息文本，
+    // 这样真实 API（只认 role/content）和 Mock 都能正确处理。
+    result.add({'role': 'assistant', 'content': partial});
+    result.add({'role': 'user', 'content': resumePrompt});
+    return result;
   }
 
   /// 续传指令（公开常量，Mock 用它识别续传场景）。

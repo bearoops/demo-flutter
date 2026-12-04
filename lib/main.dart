@@ -358,6 +358,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final SseChatClient client = RetryingSseClient(
       inner: base,
       resumePrompt: l10n.resumePrompt,
+      // 手动续传 / 冷启动续传：把已有半截内容作为续传种子
+      initialPartial: resumePartial ?? '',
       onRetry: (event) {
         _retryAttempt = event.attempt; // D7：快照记录当前重试次数
         _appendLog('🔄 ${event.toString()}');
@@ -372,11 +374,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // P0-1：把历史消息一起带上，支持多轮对话。
     // `_messages` 在调用前已追加当前用户消息，所以这里直接整体组装；
     // 超长历史会按字符预算从最旧的消息开始裁剪。
-    // P0-3：手动重试时把半截回复作为 assistant 上下文插到当前问题之前，
-    // 让模型真正接着写，而不是只收到一句「请从中断处继续」。
-    final requestMessages = isResume
-        ? insertResumeContext(buildChatMessages(_messages), resumePartial)
-        : buildChatMessages(_messages);
+    // P0-3：手动续传只把半截内容交给 RetryingSseClient（initialPartial），
+    // 由它统一拼「assistant partial + 续传指令」——续传上下文只有一处构造，
+    // 自动重试时不会重复插入。
+    final requestMessages = buildChatMessages(_messages);
 
     try {
       _subscription = client
