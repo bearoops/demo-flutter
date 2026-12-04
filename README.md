@@ -25,7 +25,7 @@
 - ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
 - ✅ **中英双语**：设置页顶部可切换中文 / English（保存后生效、重启保持），主界面、设置、历史、错误态与 Mock 回复同步切换
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
-- ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；自动滚动到底部
+- ✅ **长列表（D10）**：`ListView.builder` 懒加载，测试证明 500 条消息仅构建 <60 个 widget；贴底时自动跟随，上翻历史时不再被拽回底部（显示「跳到最新」按钮）
 - ⚠️ **双端**：代码无平台依赖 + Web 构建通过；iOS 真机/Android 需用户环境验证（见 D10 文档）
 
 ## 快速开始
@@ -158,7 +158,7 @@ dev-docs/               # 开发设计文档（不发布）
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 155 个通过，基线见 dev-docs/待办问题清单.md）
+flutter test                            # 全部测试（当前 157 个通过，基线见 dev-docs/待办问题清单.md）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
