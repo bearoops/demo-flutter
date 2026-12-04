@@ -893,4 +893,92 @@ void main() {
     );
     expect(withKeyboardInputBottom, lessThan(800), reason: '输入框应仍在屏幕可见范围内');
   });
+
+  testWidgets('流式输出时上翻历史不会被拽回底部，可一键跳到最新（M5）', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    // 预置一个长会话，让列表一定超出一屏
+    final savedAt = DateTime(2026, 12, 3, 10);
+    final longSession = StoredSession(
+      id: 'long-session',
+      updatedAt: savedAt,
+      messages: [
+        for (var i = 0; i < 30; i++)
+          StoredMessage(
+            role: i.isEven ? 'user' : 'assistant',
+            content: '历史消息 $i',
+            timestamp: savedAt,
+          ),
+      ],
+    );
+    SharedPreferences.setMockInitialValues({
+      'chat_sessions_index': ['long-session'],
+      'chat_session_long-session': jsonEncode(longSession.toJson()),
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    expect(find.text('历史消息 29'), findsOneWidget, reason: '默认应定位在最新一条');
+
+    // 发消息：主动发送会拉回最新，开始流式输出
+    await tester.enterText(find.byType(ui.TextField), '继续问');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    // 输出过程中上翻历史
+    await tester.drag(find.byType(ui.ListView), const ui.Offset(0, 600));
+    await tester.pump();
+    expect(
+      find.byTooltip('跳到最新'),
+      findsOneWidget,
+      reason: '离开底部后应出现「跳到最新」入口',
+    );
+    expect(find.text('历史消息 29'), findsNothing, reason: '应已滚离底部');
+
+    // 后续 chunk 继续到达，但不能把视图拽回底部
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(
+      find.text('历史消息 29'),
+      findsNothing,
+      reason: '上翻状态下流式输出不应强行滚到底',
+    );
+    expect(find.byTooltip('跳到最新'), findsOneWidget);
+
+    // 点「跳到最新」：回到最新一条，按钮消失
+    await tester.tap(find.byTooltip('跳到最新'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byTooltip('跳到最新'), findsNothing);
+    expect(find.textContaining('这是一段 Mock 流式回复'), findsOneWidget);
+  });
+
+  testWidgets('贴在底部时流式输出自动跟随，不显示跳转按钮（M5）', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '你好');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byTooltip('跳到最新'),
+      findsNothing,
+      reason: '一直在底部就不需要跳转入口',
+    );
+    expect(find.textContaining('这是一段 Mock 流式回复'), findsOneWidget);
+  });
 }

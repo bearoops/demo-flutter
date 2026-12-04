@@ -127,6 +127,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // 本轮请求的 token 用量（真实 API 或 Mock 估算）
   TokenUsage? _currentUsage;
 
+  /// 是否「贴底」：只有用户本来就在底部时，新内容到达才自动滚动。
+  /// 用户上翻看历史时保持不动，改为显示「跳到最新」按钮（M5）。
+  bool _stickToBottom = true;
+
+  /// 距底部多少像素以内算「贴底」。
+  static const double _stickThreshold = 80;
+
   // 真实 API 默认值：Base URL / Key 一律由用户在设置页填写，不提供编译期回退。
   static const ApiConfig _defaultApiConfig = ApiConfig(model: 'deepseek-flash');
   ApiConfigStore? _apiConfigStore;
@@ -139,6 +146,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScrollChanged);
     _tracker = SessionLifecycleTracker(
       onStateChanged: (record) {
         setState(() => _lifecycleStatus = record.toString());
@@ -301,6 +309,36 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// 是否已经贴到底部（没有可滚动的列表也算贴底）。
+  bool get _isNearBottom {
+    if (!_scrollController.hasClients) return true;
+    final position = _scrollController.position;
+    return position.maxScrollExtent - position.pixels <= _stickThreshold;
+  }
+
+  /// 滚动位置变化时更新「贴底」标记；只在跨过阈值时重建，避免滚动抖动。
+  void _onScrollChanged() {
+    final stick = _isNearBottom;
+    if (stick == _stickToBottom) return;
+    setState(() => _stickToBottom = stick);
+  }
+
+  /// 主动滚到最新一条（用户发消息、点「跳到最新」时用）。
+  void _scrollToLatest({bool animate = true}) {
+    if (!_stickToBottom) setState(() => _stickToBottom = true);
+    if (!_scrollController.hasClients) return;
+    final target = _scrollController.position.maxScrollExtent;
+    if (animate) {
+      _scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
+  }
+
   void _appendLog(String line) {
     setState(() => _log.add(line));
   }
@@ -349,6 +387,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         StoredMessage(role: 'user', content: prompt, timestamp: DateTime.now()),
       ),
     );
+
+    // 用户主动发消息：无论之前翻到哪，都拉回最新（想看到自己的消息与回复）
+    _stickToBottom = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
 
     setState(() => _isStreaming = true);
 
@@ -424,8 +470,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _output.write(delta);
               _appendLog('delta: ${_truncate(delta)}');
               setState(() {});
-              // D10：流式输出时自动滚到底部
-              if (_scrollController.hasClients) {
+              // D10：贴底时自动跟随；用户上翻历史时不打断阅读（M5）
+              if (_stickToBottom && _scrollController.hasClients) {
                 _scrollController.jumpTo(
                   _scrollController.position.maxScrollExtent,
                 );
@@ -615,6 +661,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _tracker.clearSnapshot();
     unawaited(_store?.clearDraft());
     setState(() => _storeReady = true);
+    // 载入会话后定位到最新一条
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _scrollController.hasClients) {
+        _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+      }
+    });
   }
 
   /// 新对话：只清空当前界面，不删除已保存的历史会话。
@@ -803,12 +855,27 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   // D10：ListView.builder 懒加载
-                  child: MessageList(
-                    messages: _messages,
-                    streamingText: _output.toString(),
-                    isStreaming: _isStreaming,
-                    controller: _scrollController,
-                    onDelete: _deleteMessage,
+                  child: Stack(
+                    children: [
+                      MessageList(
+                        messages: _messages,
+                        streamingText: _output.toString(),
+                        isStreaming: _isStreaming,
+                        controller: _scrollController,
+                        onDelete: _deleteMessage,
+                      ),
+                      // 上翻历史时不再强制跟随，只给一个入口（M5）
+                      if (!_stickToBottom)
+                        Positioned(
+                          right: 4,
+                          bottom: 12,
+                          child: FloatingActionButton.small(
+                            tooltip: l10n.jumpToLatest,
+                            onPressed: _scrollToLatest,
+                            child: const Icon(Icons.arrow_downward, size: 18),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

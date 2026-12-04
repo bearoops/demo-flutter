@@ -34,6 +34,7 @@ class AppStrings {
       : '暂无解析日志，先发送一条消息试试';
   String get waiting => isEnglish ? '(Waiting for input…)' : '（等待输入…）';
   String get generating => isEnglish ? 'Generating…' : '生成中…';
+  String get jumpToLatest => isEnglish ? 'Jump to latest' : '跳到最新';
   String get copy => isEnglish ? 'Copy' : '复制';
   String get copied => isEnglish ? 'Copied' : '已复制';
 
