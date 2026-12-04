@@ -52,6 +52,14 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   sqflite_common_ffi: ^2.4.7
 
+# sqlite3 默认从 GitHub release 下载预编译库，在无网络/代理受限环境会卡住
+# （flutter test / build 都会触发 hook）。macOS/iOS/Android 系统自带 libsqlite3，
+# 直接用系统库，彻底去掉下载依赖。Demo 场景系统版 SQLite 完全够用。
+hooks:
+  user_defines:
+    sqlite3:
+      source: system
+
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
