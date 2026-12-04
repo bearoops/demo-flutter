@@ -158,7 +158,7 @@ dev-docs/               # 开发设计文档（不发布）
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 157 个通过，基线见 dev-docs/待办问题清单.md）
+flutter test                            # 全部测试（当前 159 个通过，基线见 dev-docs/待办问题清单.md）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
