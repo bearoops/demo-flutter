@@ -21,7 +21,7 @@ void main() {
     expect(find.text('流式 AI 对话'), findsOneWidget);
     expect(find.byType(ui.TextField), findsOneWidget);
     expect(find.text('发送'), findsOneWidget);
-    expect(find.text('停止'), findsOneWidget);
+    expect(find.text('停止'), findsNothing, reason: '空闲时单按钮只显示发送');
     expect(find.byIcon(ui.Icons.settings), findsOneWidget);
 
     // 次要配置已移出主页面
@@ -65,7 +65,9 @@ void main() {
 
     await tester.enterText(find.byType(ui.TextField), '测试停止');
     await tester.tap(find.text('发送'));
-    await tester.pump(const Duration(milliseconds: 1700)); // 延时调到 800ms，等 2 个 chunk 到达
+    await tester.pump(
+      const Duration(milliseconds: 1700),
+    ); // 延时调到 800ms，等 2 个 chunk 到达
 
     // 此时正在流式中，点停止
     await tester.tap(find.text('停止'));
@@ -158,8 +160,11 @@ void main() {
 
     // 设置页内应即时反映新值（本地副本 setState）
     expect(find.textContaining('推送一段'), findsOneWidget);
-    expect(find.textContaining('切后台观察'), findsOneWidget,
-        reason: '大延时应提示适合切后台演示');
+    expect(
+      find.textContaining('切后台观察'),
+      findsOneWidget,
+      reason: '大延时应提示适合切后台演示',
+    );
   });
 
   testWidgets('设置页可填写真实 API 配置，脱敏摘要即时更新', (WidgetTester tester) async {
@@ -185,8 +190,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // 脱敏摘要应即时更新：前4 + 后4
-    expect(find.textContaining('sk-a••••mnop'), findsOneWidget,
-        reason: 'API Key 应脱敏显示');
+    expect(
+      find.textContaining('sk-a••••mnop'),
+      findsOneWidget,
+      reason: 'API Key 应脱敏显示',
+    );
 
     // 点保存后配置写回（通过重新打开设置页验证）
     await tester.tap(find.text('保存'));
@@ -200,9 +208,11 @@ void main() {
     );
     final keyFieldAgain = find.widgetWithText(ui.TextField, 'API Key');
     expect(keyFieldAgain, findsOneWidget);
-    expect(tester.widget<ui.TextField>(keyFieldAgain).controller!.text,
-        'sk-abcdefghijklmnop',
-        reason: '返回后配置应写回并保留');
+    expect(
+      tester.widget<ui.TextField>(keyFieldAgain).controller!.text,
+      'sk-abcdefghijklmnop',
+      reason: '返回后配置应写回并保留',
+    );
   });
 
   testWidgets('iPhone 16e 尺寸下主页面按钮不溢出', (WidgetTester tester) async {
@@ -213,7 +223,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
 
     expect(find.text('发送'), findsOneWidget);
-    expect(find.text('停止'), findsOneWidget);
+    expect(find.text('停止'), findsNothing, reason: '空闲时单按钮只显示发送');
     expect(find.byIcon(ui.Icons.settings), findsOneWidget);
     expect(tester.takeException(), isNull, reason: '主页面不应有布局溢出');
   });
@@ -226,7 +236,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
 
     expect(find.text('发送'), findsOneWidget);
-    expect(find.text('停止'), findsOneWidget);
+    expect(find.text('停止'), findsNothing, reason: '空闲时单按钮只显示发送');
     expect(find.byIcon(ui.Icons.settings), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -283,7 +293,6 @@ void main() {
     );
   });
 
-
   testWidgets('设置页可切换英文界面', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));
@@ -308,8 +317,7 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.arrow_back)); // 直接返回
     await tester.pumpAndSettle();
 
-    expect(find.text('Mock 模式'), findsOneWidget,
-        reason: '返回不应保存配置');
+    expect(find.text('Mock 模式'), findsOneWidget, reason: '返回不应保存配置');
 
     // 重新打开设置页，确认开关仍是默认值。
     await tester.tap(find.byIcon(ui.Icons.settings));
@@ -323,10 +331,8 @@ void main() {
     await tester.tap(find.byType(ui.SwitchListTile).at(1));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(find.text('真实 API'), findsOneWidget,
-        reason: '点保存后配置才生效');
+    expect(find.text('真实 API'), findsOneWidget, reason: '点保存后配置才生效');
   });
-
 
   testWidgets('新对话清空当前会话，历史列表可重新打开', (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -342,8 +348,7 @@ void main() {
 
     await tester.tap(find.byIcon(ui.Icons.add_comment_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('0 条消息'), findsOneWidget,
-        reason: '新对话只清空当前界面，不删除历史');
+    expect(find.text('0 条消息'), findsOneWidget, reason: '新对话只清空当前界面，不删除历史');
 
     await tester.tap(find.byIcon(ui.Icons.history));
     await tester.pumpAndSettle();
@@ -352,10 +357,8 @@ void main() {
 
     await tester.tap(find.byType(ui.ListTile).first);
     await tester.pumpAndSettle();
-    expect(find.text('2 条消息'), findsOneWidget,
-        reason: '从历史列表打开后应恢复该会话');
+    expect(find.text('2 条消息'), findsOneWidget, reason: '从历史列表打开后应恢复该会话');
   });
-
 
   testWidgets('冷启动发现落盘快照时询问并续传', (tester) async {
     tester.view.physicalSize = const ui.Size(800, 1200);
@@ -413,7 +416,9 @@ void main() {
     // 默认 60ms/块，500ms 时流还在进行。
     await tester.pump(const Duration(milliseconds: 500));
 
-    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(
+      ui.AppLifecycleState.inactive,
+    );
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.hidden);
     await tester.pump();
@@ -421,7 +426,9 @@ void main() {
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.hidden);
     await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(
+      ui.AppLifecycleState.inactive,
+    );
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(ui.AppLifecycleState.resumed);
     await tester.pumpAndSettle();
@@ -438,7 +445,6 @@ void main() {
     );
   });
 
-
   testWidgets('Mock 模式发送后展示估算 token 用量', (tester) async {
     tester.view.physicalSize = const ui.Size(800, 1200);
     tester.view.devicePixelRatio = 1.0;
@@ -453,8 +459,7 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('≈'), findsOneWidget,
-        reason: 'Mock 的用量应标注为估算值');
+    expect(find.textContaining('≈'), findsOneWidget, reason: 'Mock 的用量应标注为估算值');
     expect(find.textContaining('tokens'), findsOneWidget);
   });
 
@@ -473,13 +478,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('需要配置真实 API'), findsOneWidget);
-    expect(find.text('0 条消息'), findsOneWidget,
-        reason: '拦截后不应把当前输入写成用户消息');
+    expect(find.text('0 条消息'), findsOneWidget, reason: '拦截后不应把当前输入写成用户消息');
 
     await tester.tap(find.text('去设置'));
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsPage), findsOneWidget,
-        reason: '点「去设置」应直接打开设置页');
+    expect(find.byType(SettingsPage), findsOneWidget, reason: '点「去设置」应直接打开设置页');
   });
 
   testWidgets('微信大字体设置下文字缩放被锁定，按钮不变形', (tester) async {
@@ -494,8 +497,11 @@ void main() {
 
     // MaterialApp.builder 用 withNoTextScaling 覆盖，App 内部应为 1.0
     final context = tester.element(find.text('流式 AI 对话'));
-    expect(ui.MediaQuery.textScalerOf(context), ui.TextScaler.linear(1.0),
-        reason: 'App 内必须锁定文字缩放，否则微信大字体下按钮会被撑变形');
+    expect(
+      ui.MediaQuery.textScalerOf(context),
+      ui.TextScaler.linear(1.0),
+      reason: 'App 内必须锁定文字缩放，否则微信大字体下按钮会被撑变形',
+    );
   });
 
   testWidgets('WebView 虚宽 MediaQuery 下，气泡按实际可用宽度不溢出', (tester) async {
@@ -522,11 +528,11 @@ void main() {
     // 直接测量气泡 RenderBox：宽度必须落在真实视口 320px 以内。
     // LayoutBuilder 用父级约束的 maxWidth，不会读取被污染的 MediaQuery.size。
     final screenWidth = tester.view.physicalSize.width;
-    final oversized = tester.renderObjectList<RenderBox>(
-      find.byType(ui.Container),
-    ).where((box) => box.size.width > screenWidth + 1).toList();
-    expect(oversized, isEmpty,
-        reason: '气泡宽度应基于父级约束，不能按 MediaQuery 虚宽计算而溢出屏幕');
+    final oversized = tester
+        .renderObjectList<RenderBox>(find.byType(ui.Container))
+        .where((box) => box.size.width > screenWidth + 1)
+        .toList();
+    expect(oversized, isEmpty, reason: '气泡宽度应基于父级约束，不能按 MediaQuery 虚宽计算而溢出屏幕');
   });
 
   testWidgets('解析日志已移到二级页，主页面不再显示', (tester) async {
@@ -534,8 +540,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // 主页面不应有解析日志标题与日志列表项
-    expect(find.text('1. delta: 你好'), findsNothing,
-        reason: '解析日志不应在主页面');
+    expect(find.text('1. delta: 你好'), findsNothing, reason: '解析日志不应在主页面');
 
     // 点 AppBar 的日志图标打开二级页
     await tester.tap(find.byIcon(ui.Icons.article_outlined));
@@ -554,7 +559,10 @@ void main() {
     // 消息列表整体应位于输入框之上 —— 输入区固定在页面底部
     final listBottom = tester.getBottomLeft(find.byType(MessageList)).dy;
     final inputTop = tester.getTopLeft(find.byType(ui.TextField)).dy;
-    expect(listBottom, lessThanOrEqualTo(inputTop),
-        reason: '消息列表应在输入框上方，输入区固定在底部');
+    expect(
+      listBottom,
+      lessThanOrEqualTo(inputTop),
+      reason: '消息列表应在输入框上方，输入区固定在底部',
+    );
   });
 }

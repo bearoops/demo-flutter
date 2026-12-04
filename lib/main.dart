@@ -786,23 +786,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(width: 8),
+                // 单个按钮按流式状态切换：空闲=发送，流式中=停止。
+                // 始终可点，避免两个按钮互斥禁用造成误触。
                 ElevatedButton.icon(
-                  onPressed: _isStreaming ? null : _send,
-                  icon: const Icon(Icons.send, size: 16),
-                  label: Text(l10n.send),
+                  onPressed: _isStreaming ? _stop : _send,
+                  icon: Icon(_isStreaming ? Icons.stop : Icons.send, size: 16),
+                  label: Text(_isStreaming ? l10n.stop : l10n.send),
                   style: ElevatedButton.styleFrom(
                     visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                  ),
-                ),
-                const SizedBox(width: 4),
-                OutlinedButton.icon(
-                  onPressed: _isStreaming ? _stop : null,
-                  icon: const Icon(Icons.stop, size: 16),
-                  label: Text(l10n.stop),
-                  style: OutlinedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    backgroundColor: _isStreaming
+                        ? Theme.of(context).colorScheme.errorContainer
+                        : null,
+                    foregroundColor: _isStreaming
+                        ? Theme.of(context).colorScheme.onErrorContainer
+                        : null,
                   ),
                 ),
               ],
