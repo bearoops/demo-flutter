@@ -51,7 +51,7 @@ Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），�
 flutter run \
   --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   --dart-define=LLM_API_KEY=你的key \
-  --dart-define=LLM_MODEL=glm-4-flash
+  --dart-define=LLM_MODEL=deepseek-flash
 ```
 
 兼容任何 OpenAI 格式的流式接口（智谱 GLM / DeepSeek / OpenAI 等）。

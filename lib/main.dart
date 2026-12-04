@@ -92,11 +92,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // 真实 API 配置：编译期 dart-define 作为默认值，App 内设置页可覆盖并持久化。
   // flutter run --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   //             --dart-define=LLM_API_KEY=xxx \
-  //             --dart-define=LLM_MODEL=glm-4-flash
+  //             --dart-define=LLM_MODEL=deepseek-flash
   static const ApiConfig _defaultApiConfig = ApiConfig(
     baseUrl: String.fromEnvironment('LLM_BASE_URL'),
     apiKey: String.fromEnvironment('LLM_API_KEY'),
-    model: String.fromEnvironment('LLM_MODEL', defaultValue: 'glm-4-flash'),
+    model: String.fromEnvironment('LLM_MODEL', defaultValue: 'deepseek-flash'),
   );
   ApiConfigStore? _apiConfigStore;
   static const RetryConfig _retryConfig = RetryConfig(
@@ -148,6 +148,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _apiConfigStore = ApiConfigStore(prefs);
       final loadedApi = _apiConfigStore!.load(defaults: _defaultApiConfig);
       _settings.apiConfig = loadedApi;
+      // Mock 开关随 API 配置一起持久化；Web 端强制 Mock（见下方）。
+      _settings.useMock = loadedApi.useMock;
       // P0-2：Web 端只跑 Mock。浏览器没有 dart:io HttpClient，
       // 也避免把 API Key 暴露在页面里；即使用户之前在移动端关过 Mock，这里也强制打开。
       if (kIsWeb) _settings.useMock = true;
@@ -596,7 +598,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       ),
     );
     if (saved == true && !kIsWeb) {
-      await _apiConfigStore?.save(_settings.apiConfig);
+      // 以主页面为准同步 useMock（降级到 Mock 等路径也会改它），
+      // 与 API 信息一起持久化。Web 端跳过保存，避免 force-Mock 污染移动端配置。
+      await _apiConfigStore?.save(
+        _settings.apiConfig.copyWith(useMock: _settings.useMock),
+      );
     }
     if (mounted) setState(() {});
   }

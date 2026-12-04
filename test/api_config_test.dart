@@ -38,11 +38,13 @@ void main() {
         baseUrl: 'https://a.com',
         apiKey: 'key',
         model: 'model-x',
+        useMock: false,
       );
       final updated = original.copyWith(model: 'model-y');
       expect(updated.baseUrl, 'https://a.com');
       expect(updated.apiKey, 'key');
       expect(updated.model, 'model-y');
+      expect(updated.useMock, isFalse, reason: 'copyWith 应保留 useMock');
     });
   });
 
@@ -89,7 +91,7 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       final store = ApiConfigStore(prefs);
 
-      await store.save(const ApiConfig(baseUrl: '', apiKey: '', model: 'glm-4-flash'));
+      await store.save(const ApiConfig(baseUrl: '', apiKey: '', model: 'deepseek-flash'));
       final loaded = store.load(
         defaults: const ApiConfig(
           baseUrl: 'https://default.example.com',
@@ -98,7 +100,46 @@ void main() {
       );
       expect(loaded.baseUrl, '', reason: '空字符串应覆盖默认值');
       expect(loaded.apiKey, '');
-      expect(loaded.model, 'glm-4-flash');
+      expect(loaded.model, 'deepseek-flash');
+    });
+
+    test('useMock 默认 true，关闭后跨重启仍能读回 false', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = ApiConfigStore(prefs);
+
+      // 未配置时默认 Mock
+      final initial = store.load(defaults: const ApiConfig());
+      expect(initial.useMock, isTrue, reason: '首次启动默认 Mock，无需 Key');
+
+      // 用户关掉 Mock，保存
+      await store.save(const ApiConfig(
+        baseUrl: 'https://api.example.com',
+        apiKey: 'sk-test',
+        useMock: false,
+      ));
+
+      final prefsAfter = await SharedPreferences.getInstance();
+      final afterRestart = ApiConfigStore(prefsAfter)
+          .load(defaults: const ApiConfig());
+      expect(afterRestart.useMock, isFalse,
+          reason: 'Mock 开关应随 API 配置一起持久化');
+    });
+
+    test('clear 会清掉 useMock，回退到默认值', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = ApiConfigStore(prefs);
+
+      await store.save(const ApiConfig(useMock: false));
+      expect(store.load(defaults: const ApiConfig()).useMock, isFalse);
+
+      await store.clear();
+      expect(
+        store.load(defaults: const ApiConfig()).useMock,
+        isTrue,
+        reason: 'clear 后应回退到默认 Mock',
+      );
     });
 
     test('clear 恢复为默认值回退', () async {

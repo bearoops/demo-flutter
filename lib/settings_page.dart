@@ -89,8 +89,10 @@ class _SettingsPageState extends State<SettingsPage> {
       baseUrl: _baseUrlController.text.trim(),
       apiKey: _apiKeyController.text.trim(),
       model: _modelController.text.trim().isEmpty
-          ? 'glm-4-flash'
+          ? 'deepseek-flash'
           : _modelController.text.trim(),
+      // 与上面的 useMock 保持一致，避免 apiConfig 里残留旧值 true
+      useMock: widget.settings.useMock,
     );
     // 用返回值告诉主页面「配置已保存」，未保存的返回会带回 null。
     Navigator.of(context).pop(true);
@@ -256,7 +258,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 controller: _modelController,
                 decoration: InputDecoration(
                   labelText: l10n.modelName,
-                  hintText: 'glm-4-flash',
+                  hintText: 'deepseek-flash',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),

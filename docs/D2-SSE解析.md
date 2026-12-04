@@ -59,7 +59,7 @@ await for (final chunk in textStream) {
 flutter run \
   --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
   --dart-define=LLM_API_KEY=你的key \
-  --dart-define=LLM_MODEL=glm-4-flash
+  --dart-define=LLM_MODEL=deepseek-flash
 ```
 
 ## 3. 验收结果

@@ -5,11 +5,13 @@ class ApiConfig {
   final String baseUrl;
   final String apiKey;
   final String model;
+  final bool useMock; // 数据来源：Mock 还是真实 API（与 API 配置一起持久化）
 
   const ApiConfig({
     this.baseUrl = '',
     this.apiKey = '',
-    this.model = 'glm-4-flash',
+    this.model = 'deepseek-flash',
+    this.useMock = true,
   });
 
   bool get isValid => baseUrl.trim().isNotEmpty && apiKey.trim().isNotEmpty;
@@ -25,11 +27,13 @@ class ApiConfig {
     String? baseUrl,
     String? apiKey,
     String? model,
+    bool? useMock,
   }) {
     return ApiConfig(
       baseUrl: baseUrl ?? this.baseUrl,
       apiKey: apiKey ?? this.apiKey,
       model: model ?? this.model,
+      useMock: useMock ?? this.useMock,
     );
   }
 }
@@ -44,6 +48,7 @@ class ApiConfigStore {
   static const String _keyBaseUrl = 'api_config_base_url';
   static const String _keyApiKey = 'api_config_api_key';
   static const String _keyModel = 'api_config_model';
+  static const String _keyUseMock = 'api_config_use_mock';
 
   final SharedPreferences _prefs;
 
@@ -55,6 +60,7 @@ class ApiConfigStore {
       baseUrl: _prefs.getString(_keyBaseUrl) ?? defaults.baseUrl,
       apiKey: _prefs.getString(_keyApiKey) ?? defaults.apiKey,
       model: _prefs.getString(_keyModel) ?? defaults.model,
+      useMock: _prefs.getBool(_keyUseMock) ?? defaults.useMock,
     );
   }
 
@@ -63,11 +69,13 @@ class ApiConfigStore {
     await _prefs.setString(_keyBaseUrl, config.baseUrl);
     await _prefs.setString(_keyApiKey, config.apiKey);
     await _prefs.setString(_keyModel, config.model);
+    await _prefs.setBool(_keyUseMock, config.useMock);
   }
 
   Future<void> clear() async {
     await _prefs.remove(_keyBaseUrl);
     await _prefs.remove(_keyApiKey);
     await _prefs.remove(_keyModel);
+    await _prefs.remove(_keyUseMock);
   }
 }
