@@ -193,23 +193,43 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // D7：先读草稿，_loadSession() 会清掉已消费的落盘草稿。
       final draft = await _store!.loadDraft();
       final sessions = await _store!.loadAllSessions();
-      if (sessions.isNotEmpty && mounted) {
-        final latest = sessions.first;
-        _loadSession(latest);
-        _appendLog('💾 已恢复上次会话（${latest.messages.length} 条消息）');
+
+      // 草稿记录了它属于哪个会话：多会话场景下必须续回那个会话，
+      // 否则会把 A 会话的半截内容写进当前/最近的 B 会话（M6）。
+      StoredSession? draftSession;
+      if (draft != null && draft.sessionId.isNotEmpty) {
+        for (final session in sessions) {
+          if (session.id == draft.sessionId) {
+            draftSession = session;
+            break;
+          }
+        }
+      }
+
+      final toLoad = draftSession ?? (sessions.isEmpty ? null : sessions.first);
+      if (toLoad != null && mounted) {
+        _loadSession(toLoad);
+        _appendLog('💾 已恢复上次会话（${toLoad.messages.length} 条消息）');
       } else if (mounted) {
         setState(() => _storeReady = true);
       }
 
       // D7：进程被杀前的流式快照，冷启动时询问是否继续。
       if (draft != null && draft.canResume && mounted) {
-        final l10n = AppL10n.of(context);
-        final resume = await _showDraftResumeDialog(draft);
-        if (resume) {
-          _controller.text = l10n.resumeUserPrompt;
-          unawaited(_send(resumePartial: draft.partialContent));
-        } else {
+        if (draft.sessionId.isNotEmpty && draftSession == null) {
+          // 草稿指向的会话已经不在了（被删 / 数据损坏）：直接丢弃，
+          // 不能退化成「续到当前会话」——那会污染另一个会话的历史。
           await _store!.clearDraft();
+          _appendLog('🗑 草稿所属会话已不存在，已丢弃中断快照');
+        } else {
+          final l10n = AppL10n.of(context);
+          final resume = await _showDraftResumeDialog(draft);
+          if (resume) {
+            _controller.text = l10n.resumeUserPrompt;
+            unawaited(_send(resumePartial: draft.partialContent));
+          } else {
+            await _store!.clearDraft();
+          }
         }
       }
     } catch (e) {

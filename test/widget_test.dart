@@ -981,4 +981,102 @@ void main() {
     );
     expect(find.textContaining('这是一段 Mock 流式回复'), findsOneWidget);
   });
+
+  testWidgets('草稿指向哪个会话就续回哪个会话（M6）', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final t1 = DateTime(2026, 12, 1, 10);
+    final t2 = DateTime(2026, 12, 3, 10);
+    final sessionA = StoredSession(
+      id: 'session-a',
+      updatedAt: t1,
+      messages: [
+        StoredMessage(role: 'user', content: '会话A 的问题', timestamp: t1),
+      ],
+    );
+    final sessionB = StoredSession(
+      id: 'session-b',
+      updatedAt: t2,
+      messages: [
+        StoredMessage(role: 'user', content: '会话B 的问题', timestamp: t2),
+      ],
+    );
+    final draft = StoredDraft(
+      sessionId: 'session-a', // 半截内容属于更早的 A 会话
+      partialContent: 'A 会话没写完的回复',
+      wasStreaming: true,
+      retryAttempt: 1,
+      savedAt: t1,
+    );
+    SharedPreferences.setMockInitialValues({
+      'chat_sessions_index': ['session-a', 'session-b'],
+      'chat_session_session-a': jsonEncode(sessionA.toJson()),
+      'chat_session_session-b': jsonEncode(sessionB.toJson()),
+      'chat_stream_draft': jsonEncode(draft.toJson()),
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+    expect(find.text('恢复上次未完成的输出？'), findsOneWidget);
+
+    await tester.tap(find.text('继续'));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('会话A 的问题'),
+      findsOneWidget,
+      reason: '应载入草稿所属的 A 会话',
+    );
+    expect(
+      find.text('会话B 的问题'),
+      findsNothing,
+      reason: '不能续到最近的 B 会话里',
+    );
+  });
+
+  testWidgets('草稿所属会话已不存在时丢弃草稿，不续到别的会话（M6）', (tester) async {
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final t = DateTime(2026, 12, 3, 10);
+    final session = StoredSession(
+      id: 'session-b',
+      updatedAt: t,
+      messages: [StoredMessage(role: 'user', content: '会话B 的问题', timestamp: t)],
+    );
+    final orphanDraft = StoredDraft(
+      sessionId: 'deleted-session',
+      partialContent: '孤儿半截内容',
+      wasStreaming: true,
+      retryAttempt: 0,
+      savedAt: t,
+    );
+    SharedPreferences.setMockInitialValues({
+      'chat_sessions_index': ['session-b'],
+      'chat_session_session-b': jsonEncode(session.toJson()),
+      'chat_stream_draft': jsonEncode(orphanDraft.toJson()),
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('恢复上次未完成的输出？'),
+      findsNothing,
+      reason: '孤儿草稿不应弹续传确认',
+    );
+    expect(find.text('会话B 的问题'), findsOneWidget, reason: '仍正常载入最近会话');
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      prefs.getString('chat_stream_draft'),
+      isNull,
+      reason: '孤儿草稿应被清除',
+    );
+  });
 }
