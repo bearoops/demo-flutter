@@ -30,9 +30,42 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  /// 语言偏好落盘 key（与设置页「保存才生效」配合：只有保存才写）。
+  static const String _languageKey = 'app_language_english';
+
   bool _english = false;
 
-  void _setLanguage(bool english) => setState(() => _english = english);
+  @override
+  void initState() {
+    super.initState();
+    _loadLanguage();
+  }
+
+  /// 冷启动读取上次选择的语言；存储不可用时保持默认中文。
+  Future<void> _loadLanguage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final english = prefs.getBool(_languageKey) ?? false;
+      if (mounted && english != _english) {
+        setState(() => _english = english);
+      }
+    } catch (e) {
+      // ignore: avoid_print
+      print('[L10n] 读取语言偏好失败: $e');
+    }
+  }
+
+  /// 切换语言并落盘（由设置页在「保存」时调用）。
+  Future<void> _setLanguage(bool english) async {
+    if (english != _english) setState(() => _english = english);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_languageKey, english);
+    } catch (e) {
+      // ignore: avoid_print
+      print('[L10n] 保存语言偏好失败: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -686,11 +719,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// 打开二级设置页（演示配置与次要操作都在这里）。
   Future<void> _openSettings() async {
+    // 语言开关也遵循「保存才生效」：设置页只改本地副本，保存时才回调。
+    final l10n = AppL10n.of(context);
+    final languageChanged = AppL10n.widgetOf(context).onLanguageChanged;
     // 只有设置页显式点「保存」才会返回 true；返回 / 侧滑丢弃修改。
     final saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         builder: (_) => SettingsPage(
           settings: _settings,
+          english: l10n.isEnglish,
+          onLanguageChanged: (v) => languageChanged?.call(v),
           onClearHistory: _clearHistory,
           retryStatus: _retryStatus,
           lifecycleStatus: _lifecycleStatus,

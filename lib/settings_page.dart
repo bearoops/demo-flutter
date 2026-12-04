@@ -34,12 +34,20 @@ class SettingsPage extends StatefulWidget {
   final int messageCount;
   final bool storeReady;
 
+  /// 当前生效的语言（用于和本地副本比较有没有改动）。
+  final bool english;
+
+  /// 语言切换回调：**只在点「保存」时**触发，与其它开关保持同一契约。
+  final ValueChanged<bool>? onLanguageChanged;
+
   const SettingsPage({
     super.key,
     required this.settings,
     required this.onClearHistory,
     required this.messageCount,
     required this.storeReady,
+    this.english = false,
+    this.onLanguageChanged,
     this.retryStatus,
     this.lifecycleStatus,
   });
@@ -51,6 +59,9 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   // 本地副本：设置页内可连续调整多个配置，退出时不丢失
   late final DemoSettings _local;
+
+  /// 语言也是本地副本：不点保存直接返回不会切换界面语言。
+  late bool _localEnglish;
   late final TextEditingController _baseUrlController;
   late final TextEditingController _apiKeyController;
   late final TextEditingController _modelController;
@@ -65,6 +76,7 @@ class _SettingsPageState extends State<SettingsPage> {
       chunkDelayMs: widget.settings.chunkDelayMs,
       apiConfig: widget.settings.apiConfig,
     );
+    _localEnglish = widget.english;
     _baseUrlController = TextEditingController(text: _local.apiConfig.baseUrl);
     _apiKeyController = TextEditingController(text: _local.apiConfig.apiKey);
     _modelController = TextEditingController(text: _local.apiConfig.model);
@@ -93,6 +105,10 @@ class _SettingsPageState extends State<SettingsPage> {
       // 与上面的 useMock 保持一致，避免 apiConfig 里残留旧值 true
       useMock: widget.settings.useMock,
     );
+    // 语言改动同样只在保存时生效（会同时落盘，重启后保持）。
+    if (_localEnglish != widget.english) {
+      widget.onLanguageChanged?.call(_localEnglish);
+    }
     // 用返回值告诉主页面「配置已保存」，未保存的返回会带回 null。
     Navigator.of(context).pop(true);
   }
@@ -120,10 +136,9 @@ class _SettingsPageState extends State<SettingsPage> {
           _SectionTitle(l10n.language),
           SwitchListTile(
             title: Text(l10n.english),
-            subtitle: Text(l10n.isEnglish ? l10n.english : l10n.chinese),
-            value: l10n.isEnglish,
-            onChanged: (v) =>
-                AppL10n.widgetOf(context).onLanguageChanged?.call(v),
+            subtitle: Text(_localEnglish ? l10n.english : l10n.chinese),
+            value: _localEnglish,
+            onChanged: (v) => setState(() => _localEnglish = v),
           ),
           const Divider(height: 24),
 

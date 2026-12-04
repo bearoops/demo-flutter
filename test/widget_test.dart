@@ -14,6 +14,10 @@ import 'package:demo_flutter/main.dart';
 import 'package:demo_flutter/settings_page.dart';
 
 void main() {
+  // 语言偏好现在会落盘：每个用例前清一次，避免上一个用例存下的语言
+  // （英文）污染后面的断言。需要预置数据的用例在体内再覆盖一次。
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
   testWidgets('主页面能渲染并发送 Mock 流', (WidgetTester tester) async {
     await tester.pumpWidget(const MyApp());
 
@@ -382,7 +386,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ui.SwitchListTile).first); // English
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    // 语言也遵循「保存才生效」：设置页此时仍是中文
+    expect(find.text('保存'), findsOneWidget);
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.text('Retry'), findsOneWidget);
 
@@ -450,12 +456,63 @@ void main() {
 
     await tester.tap(find.byType(ui.SwitchListTile).first); // English
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
     expect(find.text('Streaming AI Chat'), findsOneWidget);
     expect(find.text('Send'), findsOneWidget);
     expect(find.text('Type a question and watch it stream'), findsOneWidget);
+  });
+
+  testWidgets('语言开关不保存直接返回则不生效（M2）', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ui.SwitchListTile).first); // 切到 English
+    await tester.pumpAndSettle();
+    // 设置页本身仍是中文：语言要保存后才应用
+    expect(find.text('保存'), findsOneWidget);
+    expect(find.text('Save'), findsNothing);
+
+    await tester.tap(find.byIcon(ui.Icons.arrow_back)); // 直接返回
+    await tester.pumpAndSettle();
+
+    expect(find.text('流式 AI 对话'), findsOneWidget, reason: '丢弃后仍是中文');
+    expect(find.text('发送'), findsOneWidget);
+
+    // 重新进入设置页，开关应回到关闭状态
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).first).value,
+      isFalse,
+      reason: '未保存的语言改动不应保留',
+    );
+  });
+
+  testWidgets('语言选择会落盘，重启后仍是英文（M2）', (WidgetTester tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ui.SwitchListTile).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('Streaming AI Chat'), findsOneWidget);
+
+    // 模拟重启：换一个占位 widget 再挂回 MyApp，让 State 重新初始化
+    await tester.pumpWidget(const ui.SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Streaming AI Chat'),
+      findsOneWidget,
+      reason: '语言偏好应写入 SharedPreferences 并在冷启动读回',
+    );
+    expect(find.text('Send'), findsOneWidget);
   });
 
   testWidgets('设置页返回不保存，只有点保存才生效', (WidgetTester tester) async {
