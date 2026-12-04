@@ -263,10 +263,27 @@ String _readableError(String data) {
   return data;
 }
 
+/// 带空闲 watchdog 的 SSE 文本流解析。
+///
+/// watchdog 放在**文本 chunk 层**而不是解析后的事件层：服务端在长思考 /
+/// 生成间隙可能只发 `: ping` 注释，解析后不会产生事件，但连接仍然存活。
+/// 文本层计时可以让任意 chunk（含心跳注释）重置超时，避免误判断流。
+Stream<SseEvent> parseSseTextStreamWithIdle(
+  Stream<String> textStream, {
+  Duration? idleTimeout,
+}) {
+  final watched = idleTimeout == null
+      ? textStream
+      : textStream.timeout(idleTimeout);
+  return parseSseTextStream(watched);
+}
+
 /// 把 SSE 事件流转换成纯文本 delta 流，并负责结束与空闲判定。
 ///
 /// - [idleTimeout]：连续多久没有新事件就抛 `TimeoutException`；
 ///   真实网络里「连接还在、但服务端不再推数据」比直接断网更常见。
+///   注意：真实客户端请使用 [parseSseTextStreamWithIdle] 在文本层计时，
+///   这样 `:` 心跳注释也能重置 watchdog；这里的事件层选项主要给纯事件流测试用。
 /// - [requireDoneSignal]：流结束时是否必须见过 `[DONE]`。
 ///   OpenAI 兼容接口会发 `data: [DONE]`，缺失时抛 [SseIncompleteException]，
 ///   交给上层重试；个别不发送结束帧的供应商可以关掉这个检查。

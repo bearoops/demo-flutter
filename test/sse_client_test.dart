@@ -159,6 +159,28 @@ void main() {
       expect(deltas, ['纯文本']);
     });
 
+    test('心跳注释在文本层重置 watchdog，不误判断流', () async {
+      Stream<String> textChunks() async* {
+        yield 'data: {"choices":[{"delta":{"content":"你"}}]}\n\n';
+        // 两段间隔各 20ms（均小于 25ms），但合计 40ms 已超过 idleTimeout。
+        // 中间的心跳把文本层 watchdog 重置，因此不应误判为断流。
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        yield ': ping\n\n';
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        yield 'data: [DONE]\n\n';
+      }
+
+      final deltas = await deltasFromEvents(
+        parseSseTextStreamWithIdle(
+          textChunks(),
+          idleTimeout: const Duration(milliseconds: 25),
+        ),
+        idleTimeout: null,
+      ).toList();
+
+      expect(deltas, ['你']);
+    });
+
     test('空闲超时会抛 TimeoutException', () async {
       final controller = StreamController<SseEvent>();
       addTearDown(controller.close);

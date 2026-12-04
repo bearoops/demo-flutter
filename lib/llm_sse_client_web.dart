@@ -84,9 +84,12 @@ class LlmSseClient implements SseChatClient {
       }
 
       // 与 IO 端共用同一套 SSE 解析 / [DONE] 校验 / 空闲超时逻辑。
+      // watchdog 放在文本 chunk 层，`: ping` 心跳也能重置计时。
       yield* deltasFromEvents(
-        parseSseTextStream(utf8.decoder.bind(response.stream)),
-        idleTimeout: idleTimeout,
+        parseSseTextStreamWithIdle(
+          utf8.decoder.bind(response.stream),
+          idleTimeout: idleTimeout,
+        ),
         requireDoneSignal: requireDoneSignal,
         onUsage: onUsage,
       );
