@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:demo_flutter/error_boundary.dart';
+import 'package:demo_flutter/l10n.dart';
 import 'package:demo_flutter/retry_client.dart';
 import 'package:demo_flutter/sse_client.dart';
 
@@ -94,6 +95,55 @@ void main() {
       expect(f.detail, '模型限流');
       expect(f.canRetry, isTrue);
       expect(f.canFallback, isTrue);
+    });
+
+    test('响应未正常结束：保留具体标题，不塌成通用网络错误', () {
+      final f = classifier.classify(
+        const SseIncompleteException('流在 [DONE] 之前结束'),
+      );
+      expect(f.kind, FailureKind.network);
+      expect(f.title, '响应未正常结束');
+      expect(f.title, isNot('网络连接中断'), reason: '具体原因不能被通用文案覆盖');
+      expect(f.suggestion, contains('结束帧'));
+    });
+
+    test('重试耗尽的建议里带次数（M1：这个信息以前被 View 层丢掉）', () {
+      final f = classifier.classify(
+        RetryExhaustedException(
+          '半截',
+          lastError: SocketException('断网'),
+          attempts: 3,
+        ),
+      );
+      expect(f.suggestion, startsWith('已自动重试 3 次仍未成功'));
+      expect(f.suggestion, contains('检查网络后重试'));
+    });
+  });
+
+  group('FailureClassifier 本地化', () {
+    const english = FailureClassifier(strings: AppStrings(isEnglish: true));
+
+    test('英文标题与建议', () {
+      final f = english.classify(SocketException('offline'));
+      expect(f.title, 'Connection lost');
+      expect(f.suggestion, contains('Check the connection'));
+    });
+
+    test('英文重试耗尽提示', () {
+      final f = english.classify(
+        RetryExhaustedException(
+          'partial',
+          lastError: SocketException('offline'),
+          attempts: 2,
+        ),
+      );
+      expect(f.suggestion, startsWith('Retried 2 times automatically'));
+    });
+
+    test('英文响应未正常结束', () {
+      final f = english.classify(const SseIncompleteException('no done frame'));
+      expect(f.title, 'Response ended early');
+      expect(f.suggestion, contains('stop frame'));
     });
   });
 

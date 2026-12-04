@@ -40,36 +40,6 @@ class _FailureViewState extends State<FailureView> {
         FailureKind.unknown => Icons.error_outline,
       };
 
-  static String _title(FailureKind kind, AppStrings s) => switch (kind) {
-        FailureKind.network => s.errNetwork,
-        FailureKind.rateLimit => s.errRateLimit,
-        FailureKind.auth => s.errAuth,
-        FailureKind.server => s.errServer,
-        FailureKind.contentPolicy => s.errContentPolicy,
-        FailureKind.unknown => s.errUnknown,
-      };
-
-  static String _suggestion(FailureKind kind, AppStrings s) => switch (kind) {
-        FailureKind.auth => s.isEnglish
-            ? 'Check the API key and base URL.'
-            : '检查 API Key 与接口地址配置',
-        FailureKind.contentPolicy => s.isEnglish
-            ? 'Rewrite the prompt; retrying the same text will fail again.'
-            : '改写输入内容后重试，原样重试仍会被拦截',
-        FailureKind.rateLimit => s.isEnglish
-            ? 'Wait a moment, or lower the request rate.'
-            : '稍等片刻再试，或降低请求频率',
-        FailureKind.server => s.isEnglish
-            ? 'Server issue, retry later.'
-            : '服务端问题，稍后重试',
-        FailureKind.network => s.isEnglish
-            ? 'Check the connection; received content is kept.'
-            : '检查网络后重试，已收到的内容会保留',
-        FailureKind.unknown => s.isEnglish
-            ? 'Retry, or switch to Mock mode.'
-            : '可重试，或切换到 Mock 模式',
-      };
-
   Color get _color => switch (widget.failure.kind) {
         FailureKind.auth || FailureKind.contentPolicy => Colors.orange.shade800,
         FailureKind.rateLimit || FailureKind.server => Colors.deepOrange.shade700,
@@ -81,8 +51,10 @@ class _FailureViewState extends State<FailureView> {
   Widget build(BuildContext context) {
     final f = widget.failure;
     final strings = widget.strings;
-    final title = strings == null ? f.title : _title(f.kind, strings);
-    final suggestion = strings == null ? f.suggestion : _suggestion(f.kind, strings);
+    // 标题 / 建议直接取分类器的产出：它带着「响应未正常结束」「已自动重试
+    // N 次仍未成功」这类具体信息，View 层按 kind 再映射一次会把这些覆盖掉。
+    final title = f.title;
+    final suggestion = f.suggestion;
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 8),
       padding: const EdgeInsets.all(12),
@@ -181,7 +153,10 @@ class _FailureViewState extends State<FailureView> {
                   _showDetail ? Icons.expand_less : Icons.expand_more,
                   size: 16,
                 ),
-                const Text('技术细节', style: TextStyle(fontSize: 12)),
+                Text(
+                  strings?.failureDetail ?? '技术细节',
+                  style: const TextStyle(fontSize: 12),
+                ),
               ],
             ),
           ),

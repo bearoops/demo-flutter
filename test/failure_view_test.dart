@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:demo_flutter/error_boundary.dart';
 import 'package:demo_flutter/failure_view.dart';
+import 'package:demo_flutter/l10n.dart';
 
 void main() {
   FailureState makeFailure({
@@ -103,5 +104,43 @@ void main() {
     await tester.tap(find.text('重试'));
     await tester.pump();
     expect(retryCalled, isTrue);
+  });
+
+  testWidgets('传了 strings 也直接渲染分类器给的标题与建议（M1）', (tester) async {
+    // 回归点：以前 strings != null 时 View 会按 kind 重新映射，
+    // 把「响应未正常结束」「已自动重试 3 次仍未成功」这类信息覆盖掉。
+    await tester.pumpWidget(
+      ui.MaterialApp(
+        home: ui.Scaffold(
+          body: FailureView(
+            failure: FailureState(
+              kind: FailureKind.network,
+              title: '响应未正常结束',
+              detail: '流在 [DONE] 之前结束',
+              suggestion: '已自动重试 3 次仍未成功 · 检查网络后重试',
+              canRetry: true,
+              canFallback: true,
+              occurredAt: DateTime.now(),
+            ),
+            onRetry: () {},
+            onFallback: () {},
+            strings: const AppStrings(isEnglish: false),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('响应未正常结束'), findsOneWidget);
+    expect(
+      find.textContaining('已自动重试 3 次仍未成功'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('网络连接中断'),
+      findsNothing,
+      reason: '不应被 kind 对应的通用标题覆盖',
+    );
+    // 按钮文案仍来自 strings
+    expect(find.text('重试'), findsOneWidget);
   });
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'l10n.dart';
 import 'network_errors.dart';
 import 'retry_client.dart';
 import 'sse_client.dart';
@@ -50,8 +51,14 @@ class FailureState {
 /// 2. HttpException 的 message 含状态码，需解析
 /// 3. SocketException 是网络层错误
 /// 4. 未知错误也给出友好的默认提示，不让 UI 白屏
+/// 5. **标题与建议由分类器产出**（`FailureState.title/suggestion`），
+///    View 层不再按 `kind` 二次映射 —— 否则「响应未正常结束」「已自动重试
+///    N 次仍未成功」这类更具体的信息会被通用文案覆盖掉。
+///    本地化通过注入 [AppStrings] 完成，默认中文。
 class FailureClassifier {
-  const FailureClassifier();
+  final AppStrings strings;
+
+  const FailureClassifier({this.strings = const AppStrings(isEnglish: false)});
 
   FailureState classify(Object error, {String? partialContent}) {
     // D6 重试耗尽：拆开看内层真实错误
@@ -70,9 +77,9 @@ class FailureClassifier {
     if (error is SseIncompleteException) {
       return FailureState(
         kind: FailureKind.network,
-        title: '响应未正常结束',
+        title: strings.errIncomplete,
         detail: error.toString(),
-        suggestion: '服务端没有发送结束帧，已保留内容，可重试',
+        suggestion: strings.errIncompleteHint,
         canRetry: true,
         canFallback: true,
         partialContent: partialContent,
@@ -83,9 +90,9 @@ class FailureClassifier {
     if (error is SseServerException) {
       return FailureState(
         kind: FailureKind.server,
-        title: '服务端返回错误',
+        title: strings.errServerStream,
         detail: error.message,
-        suggestion: '服务端在流中返回了错误，可重试或降级到 Mock 演示',
+        suggestion: strings.errServerStreamHint,
         canRetry: true,
         canFallback: true,
         partialContent: partialContent,
@@ -96,9 +103,9 @@ class FailureClassifier {
     if (isNetworkError(error)) {
       return FailureState(
         kind: FailureKind.network,
-        title: '网络连接中断',
+        title: strings.errNetwork,
         detail: error.toString(),
-        suggestion: '检查网络后重试，已收到的内容会保留',
+        suggestion: strings.errNetworkHint,
         canRetry: true,
         canFallback: true,
         partialContent: partialContent,
@@ -111,9 +118,9 @@ class FailureClassifier {
       if (msg.contains('429')) {
         return FailureState(
           kind: FailureKind.rateLimit,
-          title: '请求过于频繁',
+          title: strings.errRateLimit,
           detail: msg,
-          suggestion: '稍等片刻再试，或降低请求频率',
+          suggestion: strings.errRateLimitHint,
           canRetry: true,
           canFallback: true,
           partialContent: partialContent,
@@ -123,9 +130,9 @@ class FailureClassifier {
       if (msg.contains('401') || msg.contains('403')) {
         return FailureState(
           kind: FailureKind.auth,
-          title: 'API 认证失败',
+          title: strings.errAuth,
           detail: msg,
-          suggestion: '检查 API Key 与接口地址配置',
+          suggestion: strings.errAuthHint,
           canRetry: false, // 重试无意义
           canFallback: true, // 可降级到 Mock 演示
           partialContent: partialContent,
@@ -135,9 +142,9 @@ class FailureClassifier {
       if (RegExp(r'5\d\d').hasMatch(msg)) {
         return FailureState(
           kind: FailureKind.server,
-          title: '服务端暂时不可用',
+          title: strings.errServer,
           detail: msg,
-          suggestion: '服务端问题，稍后重试',
+          suggestion: strings.errServerHint,
           canRetry: true,
           canFallback: true,
           partialContent: partialContent,
@@ -149,9 +156,9 @@ class FailureClassifier {
           msg.contains('400')) {
         return FailureState(
           kind: FailureKind.contentPolicy,
-          title: '内容未通过审核',
+          title: strings.errContentPolicy,
           detail: msg,
-          suggestion: '改写输入内容后重试，原样重试仍会被拦截',
+          suggestion: strings.errContentPolicyHint,
           canRetry: false, // 同样内容重试无意义
           canFallback: true,
           partialContent: partialContent,
@@ -165,9 +172,9 @@ class FailureClassifier {
     if (errorText.contains('timeout') || errorText.contains('超时')) {
       return FailureState(
         kind: FailureKind.network,
-        title: '请求超时',
+        title: strings.errTimeout,
         detail: error.toString(),
-        suggestion: '网络较慢，可重试；或用 Mock 模式演示',
+        suggestion: strings.errTimeoutHint,
         canRetry: true,
         canFallback: true,
         partialContent: partialContent,
@@ -177,9 +184,9 @@ class FailureClassifier {
 
     return FailureState(
       kind: FailureKind.unknown,
-      title: '生成中断',
+      title: strings.errUnknown,
       detail: error.toString(),
-      suggestion: '可重试，或切换到 Mock 模式',
+      suggestion: strings.errUnknownHint,
       canRetry: true,
       canFallback: true,
       partialContent: partialContent,
@@ -197,7 +204,7 @@ class FailureClassifier {
       kind: base.kind,
       title: base.title,
       detail: base.detail,
-      suggestion: '已自动重试 $attempts 次仍未成功 · ${base.suggestion}',
+      suggestion: '${strings.retryExhaustedHint(attempts)} · ${base.suggestion}',
       canRetry: base.canRetry,
       canFallback: true,
       partialContent: partialContent,

@@ -132,6 +132,39 @@ class AppStrings {
   String get errContentPolicy => isEnglish ? 'Content rejected' : '内容未通过审核';
   String get errUnknown => isEnglish ? 'Generation interrupted' : '生成中断';
   String get errIncomplete => isEnglish ? 'Response ended early' : '响应未正常结束';
+  String get errServerStream =>
+      isEnglish ? 'Server error in stream' : '服务端返回错误';
+
+  // 错误态建议（分类器直接产出的 FailureState 用这些文案）
+  String get errNetworkHint => isEnglish
+      ? 'Check the connection; received content is kept.'
+      : '检查网络后重试，已收到的内容会保留';
+  String get errTimeoutHint => isEnglish
+      ? 'Slow network — retry, or demo with Mock mode.'
+      : '网络较慢，可重试；或用 Mock 模式演示';
+  String get errIncompleteHint => isEnglish
+      ? 'The stream ended without a stop frame. Content is kept; safe to retry.'
+      : '服务端没有发送结束帧，已保留内容，可重试';
+  String get errServerStreamHint => isEnglish
+      ? 'The server sent an error inside the stream; retry or fall back to Mock.'
+      : '服务端在流中返回了错误，可重试或降级到 Mock 演示';
+  String get errRateLimitHint => isEnglish
+      ? 'Wait a moment, or lower the request rate.'
+      : '稍等片刻再试，或降低请求频率';
+  String get errAuthHint =>
+      isEnglish ? 'Check the API key and base URL.' : '检查 API Key 与接口地址配置';
+  String get errServerHint =>
+      isEnglish ? 'Server issue, retry later.' : '服务端问题，稍后重试';
+  String get errContentPolicyHint => isEnglish
+      ? 'Rewrite the prompt; retrying the same text will fail again.'
+      : '改写输入内容后重试，原样重试仍会被拦截';
+  String get errUnknownHint =>
+      isEnglish ? 'Retry, or switch to Mock mode.' : '可重试，或切换到 Mock 模式';
+
+  /// 自动重试耗尽时拼在建议前面的前缀（分类器用）。
+  String retryExhaustedHint(int attempts) => isEnglish
+      ? 'Retried $attempts times automatically, still failing'
+      : '已自动重试 $attempts 次仍未成功';
 
   String get failureRetry => isEnglish ? 'Retry' : '重试';
   String get failureFallback => isEnglish ? 'Mock fallback' : 'Mock 降级';

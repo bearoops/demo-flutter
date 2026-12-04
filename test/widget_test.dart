@@ -405,6 +405,44 @@ void main() {
     );
   });
 
+  testWidgets('断网自动重试耗尽后，错误卡片显示重试次数（M1）', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const ui.Size(800, 1200);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+
+    // network 是可重试错误 → 会走满 3 次自动重试后耗尽
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('模拟错误类型（D9）'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('network'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(ui.TextField), '测试耗尽提示');
+    await tester.tap(find.text('发送'));
+    // 等退避 400 + 800 + 1600ms 与 3 次失败请求跑完
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('已自动重试 3 次仍未成功'),
+      findsOneWidget,
+      reason: '耗尽提示以前被 View 层按 kind 映射覆盖掉了',
+    );
+    expect(
+      find.text('网络连接中断'),
+      findsOneWidget,
+      reason: '标题直接来自分类器',
+    );
+  });
+
   testWidgets('设置页可切换英文界面', (tester) async {
     await tester.pumpWidget(const MyApp());
     await tester.tap(find.byIcon(ui.Icons.settings));

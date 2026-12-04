@@ -90,7 +90,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   // D9：失效边界
   FailureState? _failure;
-  static const FailureClassifier _classifier = FailureClassifier();
 
   // 本轮请求的 token 用量（真实 API 或 Mock 估算）
   TokenUsage? _currentUsage;
@@ -275,6 +274,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   Future<void> _send({String? resumePartial}) async {
     final l10n = AppL10n.of(context);
+    // 分类器带着当前语言：FailureState 的标题 / 建议由它直接产出
+    final classifier = FailureClassifier(strings: l10n);
     final prompt = _controller.text.trim();
     if (prompt.isEmpty || _isStreaming) return;
 
@@ -420,7 +421,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             },
             onError: (Object error) {
               // D9：分类错误 → 生成错误态 UI
-              final failure = _classifier.classify(
+              final failure = classifier.classify(
                 error,
                 partialContent: _output.toString(),
               );
@@ -448,7 +449,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             cancelOnError: true,
           );
     } catch (e) {
-      final failure = _classifier.classify(
+      final failure = classifier.classify(
         e,
         partialContent: _output.toString(),
       );
