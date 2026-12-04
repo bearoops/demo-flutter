@@ -22,17 +22,11 @@ class AppStrings {
   String get delete => isEnglish ? 'Delete' : '删除';
 
   String get mockMode => isEnglish ? 'Mock mode' : 'Mock 模式';
-  String get realApi => isEnglish ? 'Real API' : '真实 API';
-  String messagesCount(int count) =>
-      isEnglish ? '$count messages' : '$count 条消息';
   String get inputHint => isEnglish
       ? 'Type a question and watch it stream'
       : '输入一句话，观察逐字输出';
   String get send => isEnglish ? 'Send' : '发送';
   String get stop => isEnglish ? 'Stop' : '停止';
-  String conversationTitle(int count) =>
-      isEnglish ? 'Conversation ($count):' : '对话（$count 条）：';
-  String get lazyList => isEnglish ? 'Lazy list' : '长列表懒加载';
   String get parseLogTitle =>
       isEnglish ? 'Parsed chunks:' : '解析日志（每个 chunk）：';
   String get parseLogPageTitle =>

@@ -679,31 +679,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // 精简状态条：配置与次要操作已移到「演示设置」二级页面
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Row(
-              children: [
-                Icon(
-                  _settings.useMock
-                      ? Icons.science_outlined
-                      : Icons.cloud_outlined,
-                  size: 14,
-                  color: Colors.grey,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  _settings.useMock ? l10n.mockMode : l10n.realApi,
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-                const Spacer(),
-                Text(
-                  l10n.messagesCount(_messages.length),
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ],
-            ),
-          ),
           // D9：错误态 UI（有错误时显示，含重试/降级按钮）
           if (_failure != null)
             Padding(
@@ -715,47 +690,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 onFallback: _fallbackToMock,
               ),
             ),
-          // 对话区：占满中间，聊天软件式布局
+          // 对话区：占满中间，去掉所有调试标签，保持聊天软件的干净界面
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        l10n.conversationTitle(_messages.length),
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                      const Spacer(),
-                      Text(
-                        l10n.lazyList,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: Colors.grey.shade300),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      // D10：ListView.builder 懒加载
-                      child: MessageList(
-                        messages: _messages,
-                        streamingText: _output.toString(),
-                        isStreaming: _isStreaming,
-                        controller: _scrollController,
-                      ),
-                    ),
-                  ),
-                ],
+            child: Container(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                border: Border.all(color: Colors.grey.shade300),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              // D10：ListView.builder 懒加载
+              child: MessageList(
+                messages: _messages,
+                streamingText: _output.toString(),
+                isStreaming: _isStreaming,
+                controller: _scrollController,
               ),
             ),
           ),

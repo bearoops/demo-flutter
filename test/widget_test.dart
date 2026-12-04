@@ -132,7 +132,14 @@ void main() {
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsNothing);
-    expect(find.text('真实 API'), findsOneWidget, reason: '主页面状态条应反映新配置');
+    // 状态条已移除，改为重开设置页检查开关值
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1)).value,
+      isFalse,
+      reason: '保存后 Mock 开关应为关闭',
+    );
   });
 
   testWidgets('设置页可调整输出延时，设置页内即时生效', (WidgetTester tester) async {
@@ -305,7 +312,7 @@ void main() {
 
     expect(find.text('Streaming AI Chat'), findsOneWidget);
     expect(find.text('Send'), findsOneWidget);
-    expect(find.text('Mock mode'), findsOneWidget);
+    expect(find.text('Type a question and watch it stream'), findsOneWidget);
   });
 
   testWidgets('设置页返回不保存，只有点保存才生效', (WidgetTester tester) async {
@@ -317,9 +324,7 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.arrow_back)); // 直接返回
     await tester.pumpAndSettle();
 
-    expect(find.text('Mock 模式'), findsOneWidget, reason: '返回不应保存配置');
-
-    // 重新打开设置页，确认开关仍是默认值。
+    // 状态条已移除，直接重新打开设置页确认开关仍是默认值。
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
     final switchWidget = tester.widget<ui.SwitchListTile>(
@@ -331,7 +336,13 @@ void main() {
     await tester.tap(find.byType(ui.SwitchListTile).at(1));
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
-    expect(find.text('真实 API'), findsOneWidget, reason: '点保存后配置才生效');
+    await tester.tap(find.byIcon(ui.Icons.settings));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1)).value,
+      isFalse,
+      reason: '点保存后配置才生效',
+    );
   });
 
   testWidgets('新对话清空当前会话，历史列表可重新打开', (tester) async {
@@ -344,11 +355,11 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
     await tester.pumpAndSettle();
-    expect(find.text('2 条消息'), findsOneWidget);
+    expect(find.text('第一条会话'), findsOneWidget);
 
     await tester.tap(find.byIcon(ui.Icons.add_comment_outlined));
     await tester.pumpAndSettle();
-    expect(find.text('0 条消息'), findsOneWidget, reason: '新对话只清空当前界面，不删除历史');
+    expect(find.text('第一条会话'), findsNothing, reason: '新对话只清空当前界面，不删除历史');
 
     await tester.tap(find.byIcon(ui.Icons.history));
     await tester.pumpAndSettle();
@@ -357,7 +368,7 @@ void main() {
 
     await tester.tap(find.byType(ui.ListTile).first);
     await tester.pumpAndSettle();
-    expect(find.text('2 条消息'), findsOneWidget, reason: '从历史列表打开后应恢复该会话');
+    expect(find.text('第一条会话'), findsOneWidget, reason: '从历史列表打开后应恢复该会话');
   });
 
   testWidgets('冷启动发现落盘快照时询问并续传', (tester) async {
@@ -478,7 +489,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('需要配置真实 API'), findsOneWidget);
-    expect(find.text('0 条消息'), findsOneWidget, reason: '拦截后不应把当前输入写成用户消息');
+    expect(
+      find.descendant(of: find.byType(MessageList), matching: find.text('测试')),
+      findsNothing,
+      reason: '拦截后不应把当前输入写成用户消息',
+    );
 
     await tester.tap(find.text('去设置'));
     await tester.pumpAndSettle();
