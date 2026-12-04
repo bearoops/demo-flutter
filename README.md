@@ -14,7 +14,7 @@
 
 - ✅ **SSE 流式接收**：IO 用 `dart:io HttpClient`、Web 用 `package:http` 流式读取，共用同一套解析逻辑
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
-- ✅ **Markdown 渲染与复制**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块，文本可选中，代码块与整条回复可一键复制（纯文本回复仍走轻量 `Text`）
+- ✅ **Markdown 渲染与消息操作**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块（纯文本回复走轻量 `Text`）；长按任意消息气泡弹出「复制 / 删除」菜单
 - ✅ **Token 用量展示**：真实 API 请求 `stream_options.include_usage`，把 prompt / completion / total tokens 随消息落盘并显示；Mock 模式用字符数估算并显示「≈」
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；三端均可使用
@@ -97,7 +97,7 @@ git add docs/ && git commit -m "chore: 更新 Web 演示包"
 | SSE 传输 | IO: `dart:io HttpClient` / Web: `package:http StreamedRequest` |
 | SSE 解析 | `utf8.decoder` + 手动分帧，三端共用 |
 | 流式渲染 | `StreamController` + `StreamBuilder` |
-| Markdown | `flutter_markdown`，代码块 / 回复一键复制 |
+| Markdown | `flutter_markdown`，长按气泡复制 / 删除消息 |
 | 持久化 | `sqflite` SQLite（会话 / 草稿），`shared_preferences`（API 配置 + Web 回退） |
 | 国际化 | 轻量 `AppStrings` + `InheritedWidget`，设置页一键切中英 |
 | 平台 | iOS 模拟器为主，Android 双端验证（D10）；Web 构建通过但固定 Mock |
@@ -118,7 +118,7 @@ lib/
 ├── api_config.dart    # 真实 API 配置 + shared_preferences 持久化
 ├── error_boundary.dart # D9：错误分类 + FailureState + 演示客户端
 ├── failure_view.dart  # D9：错误态 UI 组件
-├── message_list.dart  # D10 + Markdown：懒加载列表、Markdown 渲染与复制
+├── message_list.dart  # D10 + Markdown：懒加载列表、长按气泡复制/删除
 ├── log_page.dart      # 解析日志二级页（chunk 可观测面）
 ├── settings_page.dart # 二级设置页：演示配置与次要操作
 └── history_page.dart  # 历史会话列表：打开 / 删除已保存会话
@@ -132,7 +132,7 @@ test/
 ├── sqlite_session_store_test.dart # 4 个 SQLite 存储测试
 ├── error_boundary_test.dart # 10 个错误分类测试
 ├── failure_view_test.dart  # 4 个错误态 UI 测试
-├── message_list_test.dart  # 7 个懒加载/Markdown/复制/token 测试
+├── message_list_test.dart  # 8 个懒加载/Markdown/长按复制删除/token 测试
 └── widget_test.dart      # UI 冒烟测试
 docs/                   # GitHub Pages 发布目录（Web 构建产物）
 ├── index.html

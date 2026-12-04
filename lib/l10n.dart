@@ -22,22 +22,19 @@ class AppStrings {
   String get delete => isEnglish ? 'Delete' : '删除';
 
   String get mockMode => isEnglish ? 'Mock mode' : 'Mock 模式';
-  String get inputHint => isEnglish
-      ? 'Type a question and watch it stream'
-      : '输入一句话，观察逐字输出';
+  String get inputHint =>
+      isEnglish ? 'Type a question and watch it stream' : '输入一句话，观察逐字输出';
   String get send => isEnglish ? 'Send' : '发送';
   String get stop => isEnglish ? 'Stop' : '停止';
-  String get parseLogTitle =>
-      isEnglish ? 'Parsed chunks:' : '解析日志（每个 chunk）：';
-  String get parseLogPageTitle =>
-      isEnglish ? 'Parsed chunks' : '解析日志';
-  String get openParseLog =>
-      isEnglish ? 'View parsed chunks' : '解析日志';
-  String get noLogsYet =>
-      isEnglish ? 'No chunks parsed yet. Send a message first.' : '暂无解析日志，先发送一条消息试试';
+  String get parseLogTitle => isEnglish ? 'Parsed chunks:' : '解析日志（每个 chunk）：';
+  String get parseLogPageTitle => isEnglish ? 'Parsed chunks' : '解析日志';
+  String get openParseLog => isEnglish ? 'View parsed chunks' : '解析日志';
+  String get noLogsYet => isEnglish
+      ? 'No chunks parsed yet. Send a message first.'
+      : '暂无解析日志，先发送一条消息试试';
   String get waiting => isEnglish ? '(Waiting for input…)' : '（等待输入…）';
   String get generating => isEnglish ? 'Generating…' : '生成中…';
-  String get copyReply => isEnglish ? 'Copy reply' : '复制回复';
+  String get copy => isEnglish ? 'Copy' : '复制';
   String get copied => isEnglish ? 'Copied' : '已复制';
 
   String get needApiTitle =>
@@ -66,15 +63,16 @@ class AppStrings {
   String get simulateDropHint => isEnglish
       ? 'Drop at the 3rd chunk to verify resume'
       : '第 3 个 chunk 处断网，验证重试续传';
-  String get simulateFailure => isEnglish ? 'Simulate error (D9)' : '模拟错误类型（D9）';
+  String get simulateFailure =>
+      isEnglish ? 'Simulate error (D9)' : '模拟错误类型（D9）';
   String get none => isEnglish ? 'None' : '不模拟';
   String get chooseFailure => isEnglish ? 'Choose error type' : '选择错误类型';
   String get outputRhythm => isEnglish ? 'Output pace' : '输出节奏';
-  String get outputDelay => isEnglish
-      ? 'Chunk delay (D7 background demo)'
-      : '输出延时（D7 切后台演示）';
-  String delaySummary(int ms) =>
-      isEnglish ? 'Every ${ms}ms · ${delayHint(ms)}' : '每 ${ms}ms 推送一段 · ${delayHint(ms)}';
+  String get outputDelay =>
+      isEnglish ? 'Chunk delay (D7 background demo)' : '输出延时（D7 切后台演示）';
+  String delaySummary(int ms) => isEnglish
+      ? 'Every ${ms}ms · ${delayHint(ms)}'
+      : '每 ${ms}ms 推送一段 · ${delayHint(ms)}';
   String delayHint(int ms) {
     if (isEnglish) {
       if (ms < 100) return 'fast';
@@ -85,6 +83,7 @@ class AppStrings {
     if (ms < 250) return '可在输出中切后台';
     return '慢速，方便切后台观察';
   }
+
   String get fast => isEnglish ? '30ms fast' : '30ms 快';
   String get slow => isEnglish ? '800ms slow' : '800ms 慢';
   String get backgroundHint => isEnglish
@@ -109,31 +108,26 @@ class AppStrings {
   String get storeInitializing => isEnglish ? 'Initializing…' : '初始化中…';
   String get retryStatus => isEnglish ? 'Auto retry' : '断流重试';
   String get lifecycleStatus => isEnglish ? 'Lifecycle' : '生命周期';
-  String get settingsTip => isEnglish
-      ? 'Changes apply when you tap Save.'
-      : '提示：修改配置后点「保存」才会生效。';
+  String get settingsTip =>
+      isEnglish ? 'Changes apply when you tap Save.' : '提示：修改配置后点「保存」才会生效。';
   String get historyTitle => isEnglish ? 'Chat history' : '历史会话';
   String get noHistory => isEnglish ? 'No saved chats yet' : '暂无历史会话';
   String historyMeta(int count, String time) =>
       isEnglish ? '$count messages · $time' : '$count 条消息 · $time';
   String get emptySession => isEnglish ? 'Empty chat' : '空会话';
-  String get deleteSessionTitle =>
-      isEnglish ? 'Delete this chat?' : '删除这条会话？';
+  String get deleteSessionTitle => isEnglish ? 'Delete this chat?' : '删除这条会话？';
   String get deleteSessionBody =>
       isEnglish ? 'This cannot be undone.' : '删除后无法恢复。';
-  String get deleteSessionTooltip =>
-      isEnglish ? 'Delete chat' : '删除会话';
+  String get deleteSessionTooltip => isEnglish ? 'Delete chat' : '删除会话';
 
   String get errNetwork => isEnglish ? 'Connection lost' : '网络连接中断';
   String get errTimeout => isEnglish ? 'Request timed out' : '请求超时';
   String get errRateLimit => isEnglish ? 'Too many requests' : '请求过于频繁';
   String get errAuth => isEnglish ? 'API authentication failed' : 'API 认证失败';
   String get errServer => isEnglish ? 'Server unavailable' : '服务端暂时不可用';
-  String get errContentPolicy =>
-      isEnglish ? 'Content rejected' : '内容未通过审核';
+  String get errContentPolicy => isEnglish ? 'Content rejected' : '内容未通过审核';
   String get errUnknown => isEnglish ? 'Generation interrupted' : '生成中断';
-  String get errIncomplete =>
-      isEnglish ? 'Response ended early' : '响应未正常结束';
+  String get errIncomplete => isEnglish ? 'Response ended early' : '响应未正常结束';
 
   String get failureRetry => isEnglish ? 'Retry' : '重试';
   String get failureFallback => isEnglish ? 'Mock fallback' : 'Mock 降级';

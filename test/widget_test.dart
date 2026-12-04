@@ -136,7 +136,9 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1)).value,
+      tester
+          .widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1))
+          .value,
       isFalse,
       reason: '保存后 Mock 开关应为关闭',
     );
@@ -339,7 +341,9 @@ void main() {
     await tester.tap(find.byIcon(ui.Icons.settings));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1)).value,
+      tester
+          .widget<ui.SwitchListTile>(find.byType(ui.SwitchListTile).at(1))
+          .value,
       isFalse,
       reason: '点保存后配置才生效',
     );
@@ -369,6 +373,30 @@ void main() {
     await tester.tap(find.byType(ui.ListTile).first);
     await tester.pumpAndSettle();
     expect(find.text('第一条会话'), findsOneWidget, reason: '从历史列表打开后应恢复该会话');
+  });
+
+  testWidgets('长按消息选择删除，消息从界面移除', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(const MyApp());
+
+    await tester.enterText(find.byType(ui.TextField), '要删除的消息');
+    await tester.tap(find.text('发送'));
+    for (var i = 0; i < 50; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('要删除的消息'), findsOneWidget);
+
+    // 长按用户消息气泡 → 删除
+    await tester.longPress(
+      find.byKey(const ui.ValueKey('message_bubble_longpress')).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('删除'), findsOneWidget);
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('要删除的消息'), findsNothing, reason: '删除后该消息应从界面消失');
   });
 
   testWidgets('冷启动发现落盘快照时询问并续传', (tester) async {

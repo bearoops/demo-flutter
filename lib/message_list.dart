@@ -8,6 +8,9 @@ import 'session_store.dart';
 /// 复制文本回调。注入到测试里可以断言复制内容，避免依赖平台剪贴板。
 typedef CopyTextCallback = Future<void> Function(String text);
 
+/// 删除消息回调，参数是消息在列表中的下标。
+typedef DeleteMessageCallback = void Function(int index);
+
 /// 默认的剪贴板实现。
 Future<void> defaultCopyText(String text) =>
     Clipboard.setData(ClipboardData(text: text));
@@ -34,6 +37,7 @@ class MessageList extends StatelessWidget {
   final bool isStreaming;
   final ScrollController? controller;
   final CopyTextCallback? onCopy;
+  final DeleteMessageCallback? onDelete;
 
   const MessageList({
     super.key,
@@ -42,6 +46,7 @@ class MessageList extends StatelessWidget {
     required this.isStreaming,
     this.controller,
     this.onCopy,
+    this.onDelete,
   });
 
   @override
@@ -68,7 +73,12 @@ class MessageList extends StatelessWidget {
         if (isStreaming && index == messages.length) {
           return _StreamingBubble(text: streamingText);
         }
-        return _MessageBubble(message: messages[index], onCopy: onCopy);
+        return _MessageBubble(
+          message: messages[index],
+          index: index,
+          onCopy: onCopy,
+          onDelete: onDelete,
+        );
       },
     );
   }
@@ -77,9 +87,16 @@ class MessageList extends StatelessWidget {
 /// 单条消息（无状态，可 const 优化）。
 class _MessageBubble extends StatelessWidget {
   final StoredMessage message;
+  final int index;
   final CopyTextCallback? onCopy;
+  final DeleteMessageCallback? onDelete;
 
-  const _MessageBubble({required this.message, this.onCopy});
+  const _MessageBubble({
+    required this.message,
+    required this.index,
+    this.onCopy,
+    this.onDelete,
+  });
 
   Future<void> _copy(BuildContext context) async {
     final text = message.content;
@@ -99,6 +116,54 @@ class _MessageBubble extends StatelessWidget {
     }
   }
 
+  /// 长按气泡弹出「复制 / 删除」菜单。
+  Future<void> _showActions(BuildContext context) async {
+    final l10n = AppL10n.of(context);
+    // 用长按的位置作为菜单锚点（showMenu 需要相对屏幕的坐标）。
+    final box = context.findRenderObject() as RenderBox?;
+    final origin = box?.localToGlobal(Offset.zero) ?? Offset.zero;
+    final size = box?.size ?? Size.zero;
+
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        origin.dx,
+        origin.dy + size.height,
+        origin.dx + size.width,
+        origin.dy + size.height,
+      ),
+      items: [
+        PopupMenuItem<String>(
+          value: 'copy',
+          child: Row(
+            children: [
+              const Icon(Icons.copy, size: 18),
+              const SizedBox(width: 8),
+              Text(l10n.copy),
+            ],
+          ),
+        ),
+        PopupMenuItem<String>(
+          value: 'delete',
+          child: Row(
+            children: [
+              const Icon(Icons.delete_outline, size: 18),
+              const SizedBox(width: 8),
+              Text(l10n.delete),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    if (!context.mounted) return;
+    if (action == 'copy') {
+      await _copy(context);
+    } else if (action == 'delete') {
+      onDelete?.call(index);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isUser = message.role == 'user';
@@ -110,53 +175,48 @@ class _MessageBubble extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) => Align(
         alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.92),
-          decoration: BoxDecoration(
-            color: isUser ? Colors.deepPurple.shade50 : Colors.grey.shade100,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (useMarkdown)
-                MarkdownBody(
-                  data: message.content,
-                  selectable: true,
-                  fitContent: true,
-                )
-              else
-                Text(message.content, style: const TextStyle(fontSize: 15)),
-              if (!isUser && message.usage != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    '${message.usage!.estimated ? '≈' : ''}'
-                    '↑ ${message.usage!.promptTokens} · '
-                    '↓ ${message.usage!.completionTokens} · '
-                    'Σ ${message.usage!.totalTokens} tokens',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.grey,
-                      fontFamily: 'monospace',
+        child: GestureDetector(
+          key: const ValueKey('message_bubble_longpress'),
+          onLongPress: () => _showActions(context),
+          child: Container(
+            margin: const EdgeInsets.symmetric(vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.92),
+            decoration: BoxDecoration(
+              color: isUser ? Colors.deepPurple.shade50 : Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (useMarkdown)
+                  // 关闭文本选择：长按由外层 GestureDetector 接管弹出复制/删除菜单，
+                  // selectable:true 会抢走长按并弹出系统文本选择工具栏。
+                  MarkdownBody(
+                    data: message.content,
+                    selectable: false,
+                    fitContent: true,
+                  )
+                else
+                  Text(message.content, style: const TextStyle(fontSize: 15)),
+                if (!isUser && message.usage != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      '${message.usage!.estimated ? '≈' : ''}'
+                      '↑ ${message.usage!.promptTokens} · '
+                      '↓ ${message.usage!.completionTokens} · '
+                      'Σ ${message.usage!.totalTokens} tokens',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey,
+                        fontFamily: 'monospace',
+                      ),
                     ),
                   ),
-                ),
-              if (!isUser && message.content.isNotEmpty)
-                Align(
-                  alignment: Alignment.centerRight,
-                  heightFactor: 0.75,
-                  child: IconButton(
-                    icon: const Icon(Icons.copy, size: 16),
-                    tooltip: AppL10n.of(context).copyReply,
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _copy(context),
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

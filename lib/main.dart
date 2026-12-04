@@ -475,6 +475,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _send();
   }
 
+  /// 删除单条消息（长按气泡 → 删除），并同步落盘。
+  void _deleteMessage(int index) {
+    if (index < 0 || index >= _messages.length) return;
+    setState(() => _messages.removeAt(index));
+    unawaited(_persist());
+  }
+
   /// D8：清空历史会话。
   Future<void> _clearHistory() async {
     await _store?.clearAll();
@@ -693,6 +700,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 streamingText: _output.toString(),
                 isStreaming: _isStreaming,
                 controller: _scrollController,
+                onDelete: _deleteMessage,
               ),
             ),
           ),
