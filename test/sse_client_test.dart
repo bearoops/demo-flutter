@@ -56,8 +56,11 @@ void main() {
       );
       final events = await parseSseStream(Stream.value(raw)).toList();
 
-      expect(events.length, 1);
-      expect(extractDelta(events[0].data), '纯文本回复');
+      // 心跳注释 yield 成独立事件，供 deltasFromEvents 重置 watchdog。
+      expect(events.length, 2);
+      expect(events[0].event, ':');
+      expect(events[0].data, isEmpty);
+      expect(extractDelta(events[1].data), '纯文本回复');
     });
 
     test('流结束时未以空行结尾也能补发', () async {
@@ -159,11 +162,11 @@ void main() {
       expect(deltas, ['纯文本']);
     });
 
-    test('心跳注释在文本层重置 watchdog，不误判断流', () async {
+    test('心跳事件重置 watchdog，不误判断流', () async {
       Stream<String> textChunks() async* {
         yield 'data: {"choices":[{"delta":{"content":"你"}}]}\n\n';
         // 两段间隔各 20ms（均小于 25ms），但合计 40ms 已超过 idleTimeout。
-        // 中间的心跳把文本层 watchdog 重置，因此不应误判为断流。
+        // 中间的心跳事件把 watchdog 重置，因此不应误判为断流。
         await Future<void>.delayed(const Duration(milliseconds: 20));
         yield ': ping\n\n';
         await Future<void>.delayed(const Duration(milliseconds: 20));
@@ -171,11 +174,8 @@ void main() {
       }
 
       final deltas = await deltasFromEvents(
-        parseSseTextStreamWithIdle(
-          textChunks(),
-          idleTimeout: const Duration(milliseconds: 25),
-        ),
-        idleTimeout: null,
+        parseSseTextStream(textChunks()),
+        idleTimeout: const Duration(milliseconds: 25),
       ).toList();
 
       expect(deltas, ['你']);
