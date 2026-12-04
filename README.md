@@ -19,7 +19,7 @@
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
 - ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；三端均可使用
 - ✅ **解析日志**：每个 chunk 记录到二级页面（AppBar 的日志图标），主页面保持聊天软件的干净布局
-- ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
+- ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**（每轮从原始请求重建，多次重试只有一组续传上下文）；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：切后台把流式快照（partial / 重试次数）落盘，回前台自动用 partial 重新发起续传；进程被杀后冷启动会询问是否从快照继续
 - ✅ **会话持久化（D8）**：移动端 / 桌面端用 SQLite（`sqflite`）落盘，**杀进程重启后历史仍在**；消息级增量写入（追加一条消息只写一行，不重写整条会话）；Web 回退 SharedPreferences；存储层抽象可替换，首次启动自动迁移旧数据（含 v1 整包表 → v2 消息表）
 - ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
@@ -126,7 +126,7 @@ test/
 ├── chat_context_test.dart # 10 个上下文组装/裁剪/续传测试
 ├── api_config_test.dart  # 7 个 API 配置测试（持久化/脱敏/回退）
 ├── sse_client_test.dart  # 17 个 SSE 解析/结束帧/超时/usage 测试
-├── retry_client_test.dart # 10 个重试测试（退避/续传/耗尽/错误分类）
+├── retry_client_test.dart # 12 个重试测试（退避/抖动/续传/耗尽/错误分类）
 ├── lifecycle_test.dart    # 8 个切后台恢复测试（快照/恢复/边界）
 ├── session_store_test.dart # 12 个 SharedPrefs 持久化测试（含 usage）
 ├── sqlite_session_store_test.dart # 16 个 SQLite 存储测试（增量写/迁移/用量）
@@ -154,7 +154,7 @@ dev-docs/               # 开发设计文档（不发布）
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 143 个通过）
+flutter test                            # 全部测试（当前 144 个通过）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试
