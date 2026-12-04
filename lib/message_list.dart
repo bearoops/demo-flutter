@@ -68,10 +68,7 @@ class MessageList extends StatelessWidget {
         if (isStreaming && index == messages.length) {
           return _StreamingBubble(text: streamingText);
         }
-        return _MessageBubble(
-          message: messages[index],
-          onCopy: onCopy,
-        );
+        return _MessageBubble(message: messages[index], onCopy: onCopy);
       },
     );
   }
@@ -107,60 +104,60 @@ class _MessageBubble extends StatelessWidget {
     final isUser = message.role == 'user';
     final useMarkdown = !isUser && _looksLikeMarkdown(message.content);
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.85,
-        ),
-        decoration: BoxDecoration(
-          color: isUser ? Colors.deepPurple.shade50 : Colors.grey.shade100,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (useMarkdown)
-              MarkdownBody(
-                data: message.content,
-                selectable: true,
-                fitContent: true,
-              )
-            else
-              Text(
-                message.content,
-                style: const TextStyle(fontSize: 15),
-              ),
-            if (!isUser && message.usage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '${message.usage!.estimated ? '≈' : ''}'
-                  '↑ ${message.usage!.promptTokens} · '
-                  '↓ ${message.usage!.completionTokens} · '
-                  'Σ ${message.usage!.totalTokens} tokens',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: Colors.grey,
-                    fontFamily: 'monospace',
+    // 用父级实际给的约束宽度，而不是 MediaQuery.size.width：
+    // 微信等 WebView 里 MediaQuery 可能是虚拟宽度，按比例算出的气泡会撑出屏幕，
+    // 导致整页出现横向滚动、右侧内容被裁。constraints.maxWidth 一定是可用宽度。
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.92),
+          decoration: BoxDecoration(
+            color: isUser ? Colors.deepPurple.shade50 : Colors.grey.shade100,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (useMarkdown)
+                MarkdownBody(
+                  data: message.content,
+                  selectable: true,
+                  fitContent: true,
+                )
+              else
+                Text(message.content, style: const TextStyle(fontSize: 15)),
+              if (!isUser && message.usage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${message.usage!.estimated ? '≈' : ''}'
+                    '↑ ${message.usage!.promptTokens} · '
+                    '↓ ${message.usage!.completionTokens} · '
+                    'Σ ${message.usage!.totalTokens} tokens',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey,
+                      fontFamily: 'monospace',
+                    ),
                   ),
                 ),
-              ),
-            if (!isUser && message.content.isNotEmpty)
-              Align(
-                alignment: Alignment.centerRight,
-                heightFactor: 0.75,
-                child: IconButton(
-                  icon: const Icon(Icons.copy, size: 16),
-                  tooltip: AppL10n.of(context).copyReply,
-                  visualDensity: VisualDensity.compact,
-                  onPressed: () => _copy(context),
+              if (!isUser && message.content.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerRight,
+                  heightFactor: 0.75,
+                  child: IconButton(
+                    icon: const Icon(Icons.copy, size: 16),
+                    tooltip: AppL10n.of(context).copyReply,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _copy(context),
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -175,21 +172,21 @@ class _StreamingBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        constraints: BoxConstraints(
-          maxWidth: MediaQuery.of(context).size.width * 0.85,
-        ),
-        decoration: BoxDecoration(
-          color: Colors.blue.shade50,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Text(
-          text.isEmpty ? AppL10n.of(context).generating : '$text▍',
-          style: const TextStyle(fontSize: 15),
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.92),
+          decoration: BoxDecoration(
+            color: Colors.blue.shade50,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Text(
+            text.isEmpty ? AppL10n.of(context).generating : '$text▍',
+            style: const TextStyle(fontSize: 15),
+          ),
         ),
       ),
     );

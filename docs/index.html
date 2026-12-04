@@ -27,6 +27,19 @@
     微信「字体大小」设置和双指缩放改变 Flutter 的 devicePixelRatio。
   -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <style>
+    /* 微信 WebView 下 body 默认 margin 会让 Flutter canvas 比视口宽，
+       右侧内容被裁；显式清零并禁止页面级滚动，滚动交给 Flutter 自己管。 */
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+    flt-glass-pane { width: 100% !important; height: 100% !important; }
+  </style>
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">

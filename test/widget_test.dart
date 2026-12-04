@@ -1,6 +1,7 @@
 // 应用冒烟测试：验证主页面简洁 + 设置页承载次要配置。
 import 'dart:convert';
 
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' as ui;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -493,5 +494,36 @@ void main() {
     final context = tester.element(find.text('流式 AI 对话'));
     expect(ui.MediaQuery.textScalerOf(context), ui.TextScaler.linear(1.0),
         reason: 'App 内必须锁定文字缩放，否则微信大字体下按钮会被撑变形');
+  });
+
+  testWidgets('WebView 虚宽 MediaQuery 下，气泡按实际可用宽度不溢出', (tester) async {
+    // 模拟微信 WebView：view 是 320px 窄屏，但 MediaQuery.size.width 被
+    // 错误地报成 980px（虚拟宽度）。旧代码用 size.width*0.85=833px 做气泡
+    // 上限，会撑出屏幕导致右侧被裁、整页可横向滚动。
+    tester.view.physicalSize = const ui.Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ui.MediaQuery(
+        data: const ui.MediaQueryData(size: ui.Size(980, 640)),
+        child: const MyApp(),
+      ),
+    );
+    await tester.enterText(
+      find.byType(ui.TextField),
+      '这是一条很长的消息用来验证气泡宽度不会撑破屏幕导致横向滚动和右侧内容被裁掉',
+    );
+    await tester.tap(find.text('发送'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // 直接测量气泡 RenderBox：宽度必须落在真实视口 320px 以内。
+    // LayoutBuilder 用父级约束的 maxWidth，不会读取被污染的 MediaQuery.size。
+    final screenWidth = tester.view.physicalSize.width;
+    final oversized = tester.renderObjectList<RenderBox>(
+      find.byType(ui.Container),
+    ).where((box) => box.size.width > screenWidth + 1).toList();
+    expect(oversized, isEmpty,
+        reason: '气泡宽度应基于父级约束，不能按 MediaQuery 虚宽计算而溢出屏幕');
   });
 }
