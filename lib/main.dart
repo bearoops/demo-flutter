@@ -180,16 +180,54 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
-  /// D8：把当前消息列表落盘。
-  Future<void> _persist() async {
+  /// 落盘写队列：所有存储写入串行执行。
+  ///
+  /// 追加消息 / 全量覆盖都是 `unawaited` 触发的，若并发执行，SQLite 里的
+  /// 消息顺序可能变成「回复在问题之前」。串成一条链后写入顺序 = 调用顺序。
+  Future<void> _writeQueue = Future<void>.value();
+
+  Future<void> _enqueueWrite(Future<void> Function(SessionStore store) task) {
     final store = _store;
-    if (store == null) return;
-    _currentSessionId ??= DateTime.now().millisecondsSinceEpoch.toString();
-    await store.saveSession(
-      StoredSession(
-        id: _currentSessionId!,
-        messages: List<StoredMessage>.from(_messages),
+    if (store == null) return Future<void>.value();
+    _writeQueue = _writeQueue.then((_) => task(store)).catchError(
+      (Object error) {
+        // ignore: avoid_print
+        print('[SessionStore] 落盘失败: $error');
+      },
+    );
+    return _writeQueue;
+  }
+
+  /// 新增一条消息：只追加一行（SQLite 增量写），不重写整条会话。
+  ///
+  /// 删除 / 载入 / 清空等会改变消息集合的操作仍走 [_persist] 全量覆盖。
+  Future<void> _appendMessage(StoredMessage message) {
+    _messages.add(message);
+    final sessionId = _currentSessionId ??= _newSessionId();
+    return _enqueueWrite(
+      (store) => store.appendMessage(
+        sessionId,
+        message,
         updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  String _newSessionId() => DateTime.now().millisecondsSinceEpoch.toString();
+
+  /// D8：把当前消息列表整体落盘（删除消息、清空等场景）。
+  Future<void> _persist() {
+    final sessionId = _currentSessionId ??= _newSessionId();
+    // 入队时快照一次，避免后续 setState 里的增删影响本次写入内容。
+    final messages = List<StoredMessage>.from(_messages);
+    final updatedAt = DateTime.now();
+    return _enqueueWrite(
+      (store) => store.saveSession(
+        StoredSession(
+          id: sessionId,
+          messages: messages,
+          updatedAt: updatedAt,
+        ),
       ),
     );
   }
@@ -271,11 +309,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     unawaited(_store?.clearDraft());
     _controller.clear();
 
-    // D8：记录用户消息并落盘
-    _messages.add(
-      StoredMessage(role: 'user', content: prompt, timestamp: DateTime.now()),
+    // D8：记录用户消息并落盘（增量追加一行，不重写整条会话）
+    unawaited(
+      _appendMessage(
+        StoredMessage(role: 'user', content: prompt, timestamp: DateTime.now()),
+      ),
     );
-    unawaited(_persist());
 
     setState(() => _isStreaming = true);
 
@@ -358,16 +397,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               }
             },
             onDone: () {
-              // D8：保存 assistant 回复
-              _messages.add(
-                StoredMessage(
-                  role: 'assistant',
-                  content: _output.toString(),
-                  timestamp: DateTime.now(),
-                  usage: _currentUsage,
+              // D8：保存 assistant 回复（增量追加）
+              unawaited(
+                _appendMessage(
+                  StoredMessage(
+                    role: 'assistant',
+                    content: _output.toString(),
+                    timestamp: DateTime.now(),
+                    usage: _currentUsage,
+                  ),
                 ),
               );
-              unawaited(_persist());
               final usageHint = _currentUsage == null
                   ? ''
                   : ' · ${_currentUsage!.totalTokens} tokens';
@@ -391,15 +431,16 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _appendLog('❌ ${failure.kind.name}: ${failure.title}');
               // D8：半截内容也落盘，重启后可见
               if (_output.isNotEmpty) {
-                _messages.add(
-                  StoredMessage(
-                    role: 'assistant',
-                    content: '${l10n.interruptedPrefix}${_output.toString()}',
-                    timestamp: DateTime.now(),
-                    usage: _currentUsage,
+                unawaited(
+                  _appendMessage(
+                    StoredMessage(
+                      role: 'assistant',
+                      content: '${l10n.interruptedPrefix}${_output.toString()}',
+                      timestamp: DateTime.now(),
+                      usage: _currentUsage,
+                    ),
                   ),
                 );
-                unawaited(_persist());
               }
             },
             // 错误后不再触发 onDone，避免同一段半截内容被落盘两次。
@@ -427,14 +468,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 关键点：已生成的半截内容必须转成一条正式消息，
     // 否则 _isStreaming 变 false 后 MessageList 不再渲染它，看起来像被"删除"
     if (_output.isNotEmpty) {
-      _messages.add(
-        StoredMessage(
-          role: 'assistant',
-          content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
-          timestamp: DateTime.now(),
+      unawaited(
+        _appendMessage(
+          StoredMessage(
+            role: 'assistant',
+            content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
+            timestamp: DateTime.now(),
+          ),
         ),
       );
-      unawaited(_persist());
     }
 
     _appendLog(_output.isEmpty ? '⏹ 手动停止' : '⏹ 手动停止，已保留 ${_output.length} 字符');
@@ -493,7 +535,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   /// D8：清空历史会话。
   Future<void> _clearHistory() async {
-    await _store?.clearAll();
+    // 走写队列，避免清空后又被排队中的追加写回来。
+    await _enqueueWrite((store) => store.clearAll());
     _messages.clear();
     _currentSessionId = null;
     _output.clear();
