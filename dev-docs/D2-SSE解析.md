@@ -3,6 +3,8 @@
 > 对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md) W1 D2。
 > 目标：用 `dart:io HttpClient` 接收分块数据，按 `data:` 帧解析 JSON delta，打印到控制台。
 
+> 📌 本文档随代码演进：用例数、默认参数等易变数据以 [待办问题清单](待办问题清单.md) 与源码为准。
+
 ---
 
 ## 1. 实现文件
@@ -89,7 +91,7 @@ flutter test test/sse_client_test.dart
 
 ```bash
 export PATH="$HOME/flutter/bin:$PATH"
-cd /Users/issuser/Documents/Repo11/demo-flutter
+cd demo-flutter          # 本仓库根目录
 
 flutter run
 ```
