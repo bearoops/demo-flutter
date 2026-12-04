@@ -41,7 +41,6 @@ class FailureState {
     this.partialContent,
     required this.occurredAt,
   });
-
 }
 
 /// 错误分类器：把任意异常映射成 [FailureState]。
@@ -57,7 +56,10 @@ class FailureClassifier {
   FailureState classify(Object error, {String? partialContent}) {
     // D6 重试耗尽：拆开看内层真实错误
     if (error is RetryExhaustedException) {
-      final inner = classify(error.lastError, partialContent: error.partialContent);
+      final inner = classify(
+        error.lastError,
+        partialContent: error.partialContent,
+      );
       return _withRetryHint(
         inner,
         attempts: error.attempts,
@@ -71,6 +73,19 @@ class FailureClassifier {
         title: '响应未正常结束',
         detail: error.toString(),
         suggestion: '服务端没有发送结束帧，已保留内容，可重试',
+        canRetry: true,
+        canFallback: true,
+        partialContent: partialContent,
+        occurredAt: DateTime.now(),
+      );
+    }
+
+    if (error is SseServerException) {
+      return FailureState(
+        kind: FailureKind.server,
+        title: '服务端返回错误',
+        detail: error.message,
+        suggestion: '服务端在流中返回了错误，可重试或降级到 Mock 演示',
         canRetry: true,
         canFallback: true,
         partialContent: partialContent,
@@ -129,7 +144,9 @@ class FailureClassifier {
           occurredAt: DateTime.now(),
         );
       }
-      if (msg.contains('content') || msg.contains('审核') || msg.contains('400')) {
+      if (msg.contains('content') ||
+          msg.contains('审核') ||
+          msg.contains('400')) {
         return FailureState(
           kind: FailureKind.contentPolicy,
           title: '内容未通过审核',
@@ -210,27 +227,29 @@ class FailingMockClient implements SseChatClient {
     // 只在第一次调用时给半截内容。自动重试时不再重复 yield，
     // 否则 D9 演示里同一句话会被追加多次，看起来像内容重复。
     if (_calls++ == 0) {
-      final partial = replyBuilder?.call('') ??
-          '这是一段先生成的内容，随后触发错误态。';
+      final partial = replyBuilder?.call('') ?? '这是一段先生成的内容，随后触发错误态。';
       yield partial;
-      onUsage?.call(TokenUsage(
-        promptTokens: 0,
-        completionTokens: partial.length,
-        totalTokens: partial.length,
-        estimated: true,
-      ));
+      onUsage?.call(
+        TokenUsage(
+          promptTokens: 0,
+          completionTokens: partial.length,
+          totalTokens: partial.length,
+          estimated: true,
+        ),
+      );
     }
     await Future<void>.delayed(delay);
     throw _errorFor(kind);
   }
 
   Object _errorFor(FailureKind kind) => switch (kind) {
-        FailureKind.network => networkException('模拟网络连接中断'),
-        FailureKind.rateLimit => httpException('SSE 请求失败 429: Too Many Requests'),
-        FailureKind.auth => httpException('SSE 请求失败 401: Invalid API Key'),
-        FailureKind.server => httpException('SSE 请求失败 503: Service Unavailable'),
-        FailureKind.contentPolicy =>
-          httpException('SSE 请求失败 400: content policy violation'),
-        FailureKind.unknown => StateError('模拟未知错误'),
-      };
+    FailureKind.network => networkException('模拟网络连接中断'),
+    FailureKind.rateLimit => httpException('SSE 请求失败 429: Too Many Requests'),
+    FailureKind.auth => httpException('SSE 请求失败 401: Invalid API Key'),
+    FailureKind.server => httpException('SSE 请求失败 503: Service Unavailable'),
+    FailureKind.contentPolicy => httpException(
+      'SSE 请求失败 400: content policy violation',
+    ),
+    FailureKind.unknown => StateError('模拟未知错误'),
+  };
 }

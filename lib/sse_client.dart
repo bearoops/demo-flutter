@@ -3,7 +3,8 @@ import 'dart:convert';
 
 // 平台自适应：IO 用 dart:io HttpClient，Web 用 package:http 流式读取。
 // 两者共用本文件里的 SSE 解析器与 deltasFromEvents。
-export 'llm_sse_client_io.dart' if (dart.library.js_interop) 'llm_sse_client_web.dart';
+export 'llm_sse_client_io.dart'
+    if (dart.library.js_interop) 'llm_sse_client_web.dart';
 
 /// 一条 SSE 事件。
 /// 标准 SSE 格式：
@@ -16,10 +17,14 @@ class SseEvent {
   final String? event;
   final String? id;
 
-  const SseEvent({required this.data, this.event, this.id});
+  /// SSE 规范里的 `retry:` 字段：服务端建议的重连毫秒数。
+  final int? retry;
+
+  const SseEvent({required this.data, this.event, this.id, this.retry});
 
   @override
-  String toString() => 'SseEvent(event: $event, id: $id, data: ${data.length} chars)';
+  String toString() =>
+      'SseEvent(event: $event, id: $id, retry: $retry, data: ${data.length} chars)';
 }
 
 /// 一次 LLM 请求的 token 用量。
@@ -39,18 +44,18 @@ class TokenUsage {
   });
 
   factory TokenUsage.fromJson(Map<String, dynamic> json) => TokenUsage(
-        promptTokens: json['promptTokens'] as int? ?? 0,
-        completionTokens: json['completionTokens'] as int? ?? 0,
-        totalTokens: json['totalTokens'] as int? ?? 0,
-        estimated: json['estimated'] as bool? ?? false,
-      );
+    promptTokens: json['promptTokens'] as int? ?? 0,
+    completionTokens: json['completionTokens'] as int? ?? 0,
+    totalTokens: json['totalTokens'] as int? ?? 0,
+    estimated: json['estimated'] as bool? ?? false,
+  );
 
   Map<String, dynamic> toJson() => {
-        'promptTokens': promptTokens,
-        'completionTokens': completionTokens,
-        'totalTokens': totalTokens,
-        'estimated': estimated,
-      };
+    'promptTokens': promptTokens,
+    'completionTokens': completionTokens,
+    'totalTokens': totalTokens,
+    'estimated': estimated,
+  };
 }
 
 /// 从 OpenAI 兼容的 SSE data 里解析 usage。
@@ -61,8 +66,7 @@ TokenUsage? extractUsage(String data) {
     if (usage == null || usage is! Map<String, dynamic>) return null;
     final prompt = usage['prompt_tokens'] as int? ?? 0;
     final completion = usage['completion_tokens'] as int? ?? 0;
-    final total = usage['total_tokens'] as int? ??
-        (prompt + completion);
+    final total = usage['total_tokens'] as int? ?? (prompt + completion);
     return TokenUsage(
       promptTokens: prompt,
       completionTokens: completion,
@@ -86,6 +90,20 @@ class SseIncompleteException implements Exception {
   String toString() => 'SseIncompleteException: $message';
 }
 
+/// 服务端在流中显式下发的 `event: error` 帧。
+///
+/// 有些 OpenAI 兼容接口不用 HTTP 状态码报错，而是在 SSE 里发一条
+/// `event: error` + 错误 JSON。这类帧的 data 不是文本 delta，必须单独
+/// 抛出，否则会被当成回复内容显示出来。
+class SseServerException implements Exception {
+  final String message;
+
+  const SseServerException(this.message);
+
+  @override
+  String toString() => 'SseServerException: $message';
+}
+
 /// 把任意字节流解析成 SSE 事件流。
 ///
 /// 关键点（D2 的技术核心）：
@@ -94,31 +112,63 @@ class SseIncompleteException implements Exception {
 /// 3. `data:` 前缀后有一个可选空格，需去掉
 /// 4. 多行 data 需拼接（用 \n 连接）
 Stream<SseEvent> parseSseStream(Stream<List<int>> byteStream) async* {
-  yield* parseSseTextStream(
-    byteStream.transform(utf8.decoder),
-  );
+  yield* parseSseTextStream(byteStream.transform(utf8.decoder));
 }
 
 /// 解析字符串流版本的 SSE（便于测试和复用 decoder 后的流）。
+///
+/// 覆盖 SSE 规范的边界情况：
+/// - UTF-8 BOM（`\uFEFF`）：只出现在流的最开头，必须剥掉否则首个字段名带 BOM；
+/// - 三种换行：`\n`、`\r\n`、CR-only `\r`（老服务器/嵌入式设备会用）；
+/// - `retry:`：服务端建议的重连毫秒数，解析到 [SseEvent.retry]；
+/// - 注释行（`:` 开头）与多行 `data:` 拼接。
 Stream<SseEvent> parseSseTextStream(Stream<String> textStream) async* {
   final buffer = StringBuffer();
   String? event;
   String? id;
+  int? retry;
   final dataLines = <String>[];
+  var isFirstChunk = true;
 
   await for (final chunk in textStream) {
-    buffer.write(chunk);
+    var incoming = chunk;
+    // BOM 只可能在流的第一个字符；跨 chunk 时它也在第一个 chunk 里。
+    if (isFirstChunk) {
+      isFirstChunk = false;
+      if (incoming.startsWith('\uFEFF')) {
+        incoming = incoming.substring(1);
+      }
+    }
+    buffer.write(incoming);
 
-    // 逐行处理；最后一行若不完整则留在 buffer 等下一个 chunk
+    // 逐行处理；最后一行若不完整则留在 buffer 等下一个 chunk。
+    // 同时识别 \n / \r\n / 单个 \r，且 CRLF 只算一个换行。
     while (true) {
       final text = buffer.toString();
-      final newlineIndex = text.indexOf('\n');
-      if (newlineIndex == -1) break;
+      var breakIndex = -1;
+      var breakLength = 0;
+      for (var i = 0; i < text.length; i++) {
+        final c = text.codeUnitAt(i);
+        if (c == 10) {
+          // \n（可能是 \r\n 的后半，此时前面的 \r 已被单独处理）
+          breakIndex = i;
+          breakLength = 1;
+          break;
+        }
+        if (c == 13) {
+          // \r：若是 \r\n 则吃掉两个字符，否则只吃一个（CR-only）
+          breakIndex = i;
+          breakLength = (i + 1 < text.length && text.codeUnitAt(i + 1) == 10)
+              ? 2
+              : 1;
+          break;
+        }
+      }
+      if (breakIndex == -1) break;
 
-      var line = text.substring(0, newlineIndex);
+      final line = text.substring(0, breakIndex);
       buffer.clear();
-      buffer.write(text.substring(newlineIndex + 1));
-      if (line.endsWith('\r')) line = line.substring(0, line.length - 1);
+      buffer.write(text.substring(breakIndex + breakLength));
 
       if (line.isEmpty) {
         // 空行 = 事件结束
@@ -127,10 +177,12 @@ Stream<SseEvent> parseSseTextStream(Stream<String> textStream) async* {
             data: dataLines.join('\n'),
             event: event,
             id: id,
+            retry: retry,
           );
           dataLines.clear();
           event = null;
           id = null;
+          retry = null;
         }
         continue;
       }
@@ -148,21 +200,31 @@ Stream<SseEvent> parseSseTextStream(Stream<String> textStream) async* {
           event = value;
         case 'id':
           id = value;
-        // 其他字段（retry 等）忽略
+        case 'retry':
+          // 非数字值按规范忽略（SSE 规定只取十进制整数）
+          retry = int.tryParse(value.trim());
+        // 其他字段忽略
       }
     }
   }
 
   // 流结束时若还有未提交的数据，补发一次
   if (dataLines.isNotEmpty) {
-    yield SseEvent(data: dataLines.join('\n'), event: event, id: id);
+    yield SseEvent(
+      data: dataLines.join('\n'),
+      event: event,
+      id: id,
+      retry: retry,
+    );
   }
 }
 
 /// 从一条 SSE 事件的 data 中解析出 LLM 返回的文本 delta。
 ///
-/// 兼容两种常见格式：
+/// 兼容格式：
 /// - OpenAI 兼容: {"choices":[{"delta":{"content":"你"}}]}
+/// - 推理模型（DeepSeek R1 / o1 等）: `delta.reasoning_content` 承载思考过程，
+///   `content` 是最终答案。content 为空时回退到 reasoning_content，避免思考过程丢失。
 /// - 纯文本: 直接返回字符串内容
 String? extractDelta(String data) {
   if (data == '[DONE]') return null;
@@ -172,11 +234,33 @@ String? extractDelta(String data) {
     if (choices == null || choices.isEmpty) return null;
     final first = choices.first as Map<String, dynamic>;
     final delta = first['delta'] as Map<String, dynamic>?;
-    return delta?['content'] as String?;
+    if (delta == null) return null;
+    final content = delta['content'] as String?;
+    if (content != null && content.isNotEmpty) return content;
+    // content 空/缺失时回退到推理内容
+    return delta['reasoning_content'] as String?;
   } catch (_) {
     // 非 JSON：当作纯文本处理
     return data;
   }
+}
+
+/// 从 `event: error` 帧的 data 里取出可读错误信息。
+/// 兼容 OpenAI 的 `{"error":{"message":"..."}}` 与纯文本两种形式。
+String _readableError(String data) {
+  try {
+    final json = jsonDecode(data);
+    if (json is Map<String, dynamic>) {
+      final error = json['error'];
+      if (error is Map<String, dynamic>) {
+        return error['message'] as String? ?? error.toString();
+      }
+      return json['message'] as String? ?? json['error'] as String? ?? data;
+    }
+  } catch (_) {
+    // 非 JSON：原样当纯文本错误
+  }
+  return data;
 }
 
 /// 把 SSE 事件流转换成纯文本 delta 流，并负责结束与空闲判定。
@@ -196,6 +280,10 @@ Stream<String> deltasFromEvents(
   final source = idleTimeout == null ? events : events.timeout(idleTimeout);
 
   await for (final event in source) {
+    // 服务端显式错误帧：不能当 delta 显示，交给上层分类重试
+    if (event.event == 'error') {
+      throw SseServerException(_readableError(event.data));
+    }
     if (event.data.trim() == '[DONE]') {
       sawDone = true;
       break;
@@ -240,12 +328,14 @@ class MockSseClient implements SseChatClient {
       yield chunk;
     }
     // Mock 没有真实 tokenizer，用字符数近似，UI 会显示「≈」。
-    onUsage?.call(TokenUsage(
-      promptTokens: prompt.length,
-      completionTokens: reply.length,
-      totalTokens: prompt.length + reply.length,
-      estimated: true,
-    ));
+    onUsage?.call(
+      TokenUsage(
+        promptTokens: prompt.length,
+        completionTokens: reply.length,
+        totalTokens: prompt.length + reply.length,
+        estimated: true,
+      ),
+    );
   }
 
   String _mockReply(String prompt) =>

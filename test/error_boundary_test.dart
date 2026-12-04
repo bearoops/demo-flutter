@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:demo_flutter/error_boundary.dart';
 import 'package:demo_flutter/retry_client.dart';
+import 'package:demo_flutter/sse_client.dart';
 
 void main() {
   const classifier = FailureClassifier();
@@ -85,6 +86,15 @@ void main() {
       );
       expect(f.partialContent, '部分内容');
     });
+
+    test('SSE event:error 帧 → server，显示服务端消息', () {
+      final f = classifier.classify(const SseServerException('模型限流'));
+      expect(f.kind, FailureKind.server);
+      expect(f.title, '服务端返回错误');
+      expect(f.detail, '模型限流');
+      expect(f.canRetry, isTrue);
+      expect(f.canFallback, isTrue);
+    });
   });
 
   group('FailingMockClient', () {
@@ -94,21 +104,22 @@ void main() {
         delay: Duration.zero,
       );
       Stream<String> run() async* {
-        await for (final chunk
-            in client.streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])) {
+        await for (final chunk in client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ])) {
           yield chunk;
         }
       }
 
       expect(
         () async => await run().toList(),
-        throwsA(isA<HttpException>().having(
-          (e) => e.message,
-          'message',
-          contains('429'),
-        )),
+        throwsA(
+          isA<HttpException>().having(
+            (e) => e.message,
+            'message',
+            contains('429'),
+          ),
+        ),
       );
     });
   });

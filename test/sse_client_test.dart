@@ -69,7 +69,6 @@ void main() {
     });
   });
 
-
   group('TokenUsage 解析', () {
     test('extractUsage 读取 OpenAI usage 字段', () {
       final usage = extractUsage(
@@ -84,10 +83,7 @@ void main() {
     });
 
     test('缺少 usage 时返回 null', () {
-      expect(
-        extractUsage('{"choices":[{"delta":{"content":"你好"}}]}'),
-        isNull,
-      );
+      expect(extractUsage('{"choices":[{"delta":{"content":"你好"}}]}'), isNull);
     });
 
     test('deltasFromEvents 会把 usage 回调出去', () async {
@@ -112,7 +108,11 @@ void main() {
   group('extractDelta', () {
     test('OpenAI 兼容格式', () {
       final data = jsonEncode({
-        'choices': [{'delta': {'content': 'Hello'}}],
+        'choices': [
+          {
+            'delta': {'content': 'Hello'},
+          },
+        ],
       });
       expect(extractDelta(data), 'Hello');
     });
@@ -126,35 +126,33 @@ void main() {
     });
   });
 
-
   group('deltasFromEvents 结束与空闲判定', () {
     Stream<SseEvent> events(List<String> data) =>
         Stream<SseEvent>.fromIterable(data.map((d) => SseEvent(data: d)));
 
     test('收到 [DONE] 时正常结束并只输出内容 delta', () async {
-      final deltas = await deltasFromEvents(events([
-        '{"choices":[{"delta":{"content":"你"}}]}',
-        '{"choices":[{"delta":{"content":"好"}}]}',
-        '[DONE]',
-      ])).toList();
+      final deltas = await deltasFromEvents(
+        events([
+          '{"choices":[{"delta":{"content":"你"}}]}',
+          '{"choices":[{"delta":{"content":"好"}}]}',
+          '[DONE]',
+        ]),
+      ).toList();
 
       expect(deltas, ['你', '好']);
     });
 
     test('没有 [DONE] 就结束会抛 SseIncompleteException', () async {
       await expectLater(
-        deltasFromEvents(events([
-          '{"choices":[{"delta":{"content":"半截"}}]}',
-        ])).toList(),
+        deltasFromEvents(events(['{"choices":[{"delta":{"content":"半截"}}]}']))
+            .toList(),
         throwsA(isA<SseIncompleteException>()),
       );
     });
 
     test('requireDoneSignal=false 时允许无 [DONE] 结束', () async {
       final deltas = await deltasFromEvents(
-        events([
-          '{"choices":[{"delta":{"content":"纯文本"}}]}',
-        ]),
+        events(['{"choices":[{"delta":{"content":"纯文本"}}]}']),
         requireDoneSignal: false,
       ).toList();
 
@@ -179,8 +177,11 @@ void main() {
     Future<HttpServer> serve(String body) async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       server.listen((request) async {
-        request.response.headers.contentType =
-            ContentType('text', 'event-stream', charset: 'utf-8');
+        request.response.headers.contentType = ContentType(
+          'text',
+          'event-stream',
+          charset: 'utf-8',
+        );
         request.response.write(body);
         await request.response.close();
       });
@@ -204,11 +205,9 @@ void main() {
         onUsage: (usage) => captured = usage,
       );
 
-      final deltas = await client
-          .streamChat([
-            {'role': 'user', 'content': '测试'},
-          ])
-          .toList();
+      final deltas = await client.streamChat([
+        {'role': 'user', 'content': '测试'},
+      ]).toList();
 
       expect(deltas.join(), '你');
       expect(captured?.totalTokens, 4);
@@ -228,11 +227,9 @@ void main() {
       );
 
       await expectLater(
-        client
-            .streamChat([
-              {'role': 'user', 'content': '测试'},
-            ])
-            .toList(),
+        client.streamChat([
+          {'role': 'user', 'content': '测试'},
+        ]).toList(),
         throwsA(isA<SseIncompleteException>()),
       );
     });
@@ -241,14 +238,100 @@ void main() {
   group('MockSseClient', () {
     test('能产出逐字 delta', () async {
       final client = MockSseClient(chunkDelay: Duration.zero);
-      final deltas = await client
-          .streamChat([
-            {'role': 'user', 'content': '测试'},
-          ])
-          .toList();
+      final deltas = await client.streamChat([
+        {'role': 'user', 'content': '测试'},
+      ]).toList();
 
       expect(deltas.length, greaterThan(1));
       expect(deltas.join(), contains('Mock 流式回复'));
+    });
+  });
+
+  group('SSE 规范细节', () {
+    test('BOM 不会污染首个字段名', () async {
+      // UTF-8 BOM 后紧跟 data 字段
+      final raw = utf8.encode('\uFEFFdata: 带BOM的第一条\n\n');
+      final events = await parseSseStream(Stream.value(raw)).toList();
+
+      expect(events.length, 1);
+      expect(events[0].data, '带BOM的第一条');
+    });
+
+    test('CR-only 换行也能切分事件', () async {
+      // 老服务器用单个 \r 作换行（非 \r\n）
+      final raw = utf8.encode('data: 第一条\r\rdata: 第二条\r\r');
+      final events = await parseSseStream(Stream.value(raw)).toList();
+
+      expect(events.length, 2);
+      expect(events[0].data, '第一条');
+      expect(events[1].data, '第二条');
+    });
+
+    test('retry 字段解析为毫秒数', () async {
+      final raw = utf8.encode(
+        'retry: 2000\n'
+        'data: 有重连建议\n'
+        '\n',
+      );
+      final events = await parseSseStream(Stream.value(raw)).toList();
+
+      expect(events.length, 1);
+      expect(events[0].retry, 2000);
+    });
+
+    test('非法 retry 值被忽略', () async {
+      final raw = utf8.encode('retry: abc\ndata: 忽略非法retry\n\n');
+      final events = await parseSseStream(Stream.value(raw)).toList();
+
+      expect(events.length, 1);
+      expect(events[0].retry, isNull);
+    });
+
+    test('推理模型的 reasoning_content 在 content 为空时回退输出', () {
+      final data =
+          '{"choices":[{"delta":{"content":"","reasoning_content":"让我想想"}}]}';
+      expect(extractDelta(data), '让我想想');
+    });
+
+    test('content 非空时优先于 reasoning_content', () {
+      final data =
+          '{"choices":[{"delta":{"content":"最终答案","reasoning_content":"思考中"}}]}';
+      expect(extractDelta(data), '最终答案');
+    });
+
+    test('event: error 帧抛出 SseServerException，不当作 delta', () async {
+      final events = Stream<SseEvent>.fromIterable([
+        const SseEvent(data: '{"choices":[{"delta":{"content":"前半"}}]}'),
+        const SseEvent(event: 'error', data: '{"error":{"message":"模型限流"}}'),
+      ]);
+
+      await expectLater(
+        deltasFromEvents(events).toList(),
+        throwsA(
+          isA<SseServerException>().having(
+            (e) => e.message,
+            'message',
+            contains('模型限流'),
+          ),
+        ),
+      );
+    });
+
+    test('event: error 帧的纯文本错误也可读', () async {
+      final events = Stream<SseEvent>.fromIterable([
+        const SseEvent(event: 'error', data: 'server overloaded'),
+      ]);
+
+      await expectLater(
+        deltasFromEvents(events).toList(),
+        throwsA(
+          isA<SseServerException>().having(
+            (e) => e.message,
+            'message',
+            'server overloaded',
+          ),
+        ),
+      );
     });
   });
 }
