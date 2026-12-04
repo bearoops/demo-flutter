@@ -1,10 +1,12 @@
 # 流式 AI 对话 Demo（Flutter）
 
+**在线演示**：<https://bearoops.github.io/demo-flutter/>（GitHub Pages，从 `main` 分支 `/docs` 发布；首次部署可能需等待几分钟生效）
+
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
 > 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android / Web（三端均可真实 API）。
 >
-> 进度：**第 1 个月 Demo 全部任务已完成**（D2/D6/D7/D8/D9/D10）。对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)。
-> ⚠️ 平台验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。Web 端也支持真实 API，实现见 [Web 端真实 API](#web-端真实-api条件导入)。
+> 进度：**第 1 个月 Demo 全部任务已完成**（D2/D6/D7/D8/D9/D10）。对应 [第 1 个月执行计划](../ios-career-upgrade/plans/第1个月执行计划.md)。
+> ⚠️ 平台验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](dev-docs/D10-长列表与双端验证.md)。Web 端也支持真实 API，实现见 [Web 端真实 API](#web-端真实-api条件导入)。
 
 ---
 
@@ -37,7 +39,23 @@ flutter run
 
 默认进入 **Mock 模式**——输入任意文字点「发送」，即可看到逐字输出，无需配置 API Key。
 
-Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），默认 Mock；可在设置页切换到真实 API（注意 CORS 与 Key 暴露，见下方）。
+Web 预览用 `flutter run -d chrome`，默认 Mock；可在设置页切换到真实 API（注意 CORS 与 Key 暴露，见下方）。
+
+### 发布 Web 演示到 GitHub Pages
+
+站点是**项目页**（`https://bearoops.github.io/demo-flutter/`），部署源是本仓库 `main` 分支的 `/docs`。重新生成演示包：
+
+```bash
+export PATH="$HOME/flutter/bin:$PATH"
+cd /Users/issuser/Documents/Repo11/demo-flutter
+
+# base-href 必须是 /demo-flutter/，否则资源路径会指到站点根路径而 404
+flutter build web --release --base-href /demo-flutter/
+rsync -av --delete --exclude='.DS_Store' build/web/ docs/
+git add docs/ && git commit -m "chore: 更新 Web 演示包"
+```
+
+> 设计文档放在 `dev-docs/`，不随 Web 包发布——`docs/` 已被 GitHub Pages 占用为发布目录。
 
 ### 接入真实大模型 API
 
@@ -75,7 +93,7 @@ flutter run \
 6. 点顶栏「新对话」→ 再点「历史会话」→ 打开刚才的对话，验证多会话切换 ✅
 7. 滚动长对话（500 条）→ 流畅懒加载；在 Web/iOS/Android 各跑一次（跨端）⚠️
 
-> ⚠️ **iOS 真机注意**：debug 模式拔线后无法从主屏幕启动（Flutter 限制），验证第 4 步「重启恢复」必须用 `flutter run --profile` 或 `--release` 安装，详见 [D8 文档](docs/D8-会话持久化.md)。
+> ⚠️ **iOS 真机注意**：debug 模式拔线后无法从主屏幕启动（Flutter 限制），验证第 4 步「重启恢复」必须用 `flutter run --profile` 或 `--release` 安装，详见 [D8 文档](dev-docs/D8-会话持久化.md)。
 > ⚠️ 第 6 步的 Android/iOS 真机运行需你本地环境（SDK + 正常终端），代码层面已验证跨平台。前 5 步在模拟器可直接演示。
 
 ## 技术栈
@@ -123,13 +141,20 @@ test/
 ├── failure_view_test.dart  # 4 个错误态 UI 测试
 ├── message_list_test.dart  # 7 个懒加载/Markdown/复制/token 测试
 └── widget_test.dart      # UI 冒烟测试
-docs/
+docs/                   # GitHub Pages 发布目录（Web 构建产物）
+├── index.html
+├── main.dart.js
+├── flutter_bootstrap.js
+├── assets/ canvaskit/ icons/
+└── manifest.json 等
+dev-docs/               # 开发设计文档（不发布）
 ├── D2-SSE解析.md       # D2 设计决策与验收记录
 ├── D6-断流重试.md      # D6 设计决策与验收记录
 ├── D7-切后台恢复.md    # D7 设计决策与验收记录
 ├── D8-会话持久化.md    # D8 设计决策与验收记录
 ├── D9-失效边界.md      # D9 设计决策与验收记录
-└── D10-长列表与双端验证.md # D10 设计决策与验收记录
+├── D10-长列表与双端验证.md # D10 设计决策与验收记录
+└── 待办问题清单.md      # 审计与验收记录
 ```
 
 ## 验证
@@ -175,13 +200,13 @@ Web 和移动端**共用一套 UI、解析与重试逻辑**，只有底层 HTTP 
 
 ## 相关文档
 
-- **[待办问题清单（审计）](docs/待办问题清单.md)** —— 当前已知问题、优先级与验收标准
-- [D2 SSE 解析实现说明](docs/D2-SSE解析.md)
-- [D6 断流重试实现说明](docs/D6-断流重试.md)
-- [D7 切后台恢复实现说明](docs/D7-切后台恢复.md)
-- [D8 会话持久化实现说明](docs/D8-会话持久化.md)
-- [D9 失效边界实现说明](docs/D9-失效边界.md)
-- [D10 长列表与双端验证说明](docs/D10-长列表与双端验证.md)
-- [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)
-- [转岗计划 v2.0 · Flutter 学习路径](../../ios-career-upgrade/plans/转岗计划-AI客户端主线与出海副线.md)
-- [投递记录表](../../ios-career-upgrade/jobs/投递记录表.md)
+- **[待办问题清单（审计）](dev-docs/待办问题清单.md)** —— 当前已知问题、优先级与验收标准
+- [D2 SSE 解析实现说明](dev-docs/D2-SSE解析.md)
+- [D6 断流重试实现说明](dev-docs/D6-断流重试.md)
+- [D7 切后台恢复实现说明](dev-docs/D7-切后台恢复.md)
+- [D8 会话持久化实现说明](dev-docs/D8-会话持久化.md)
+- [D9 失效边界实现说明](dev-docs/D9-失效边界.md)
+- [D10 长列表与双端验证说明](dev-docs/D10-长列表与双端验证.md)
+- [第 1 个月执行计划](../ios-career-upgrade/plans/第1个月执行计划.md)
+- [转岗计划 v2.0 · Flutter 学习路径](../ios-career-upgrade/plans/转岗计划-AI客户端主线与出海副线.md)
+- [投递记录表](../ios-career-upgrade/jobs/投递记录表.md)
