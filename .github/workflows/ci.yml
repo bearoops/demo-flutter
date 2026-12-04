@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      # sqlite3 用系统库（pubspec 的 hooks.user_defines.sqlite3.source: system），
+      # Ubuntu runner 自带 libsqlite3，但 native build hook 需要 dev 头文件。
+      - name: Install SQLite dev headers
+        run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      # base-href 指向 GitHub Pages 项目页路径，与 docs/ 部署一致
+      - name: Build web
+        run: flutter build web --release --base-href /demo-flutter/

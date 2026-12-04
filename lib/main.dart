@@ -683,82 +683,91 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // D9：错误态 UI（有错误时显示，含重试/降级按钮）
-          if (_failure != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: FailureView(
-                failure: _failure!,
-                strings: l10n,
-                onRetry: _retryFromFailure,
-                onFallback: _fallbackToMock,
+      // P1：桌面宽屏上内容居中，限制最大宽度，避免消息气泡拉得过长。
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // D9：错误态 UI（有错误时显示，含重试/降级按钮）
+              if (_failure != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: FailureView(
+                    failure: _failure!,
+                    strings: l10n,
+                    onRetry: _retryFromFailure,
+                    onFallback: _fallbackToMock,
+                  ),
+                ),
+              // 对话区：占满中间，无外层卡片，保持聊天软件的干净界面
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  // D10：ListView.builder 懒加载
+                  child: MessageList(
+                    messages: _messages,
+                    streamingText: _output.toString(),
+                    isStreaming: _isStreaming,
+                    controller: _scrollController,
+                    onDelete: _deleteMessage,
+                  ),
+                ),
               ),
-            ),
-          // 对话区：占满中间，无外层卡片，保持聊天软件的干净界面
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              // D10：ListView.builder 懒加载
-              child: MessageList(
-                messages: _messages,
-                streamingText: _output.toString(),
-                isStreaming: _isStreaming,
-                controller: _scrollController,
-                onDelete: _deleteMessage,
-              ),
-            ),
-          ),
-          // 底部输入区：输入框 + 发送/停止，固定在页面底部（聊天软件式）
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              border: Border(top: BorderSide(color: Colors.grey.shade300)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _controller,
-                    decoration: InputDecoration(
-                      hintText: l10n.inputHint,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
+              // 底部输入区：输入框 + 发送/停止，固定在页面底部（聊天软件式）
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surface,
+                  border: Border(top: BorderSide(color: Colors.grey.shade300)),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        decoration: InputDecoration(
+                          hintText: l10n.inputHint,
+                          border: const OutlineInputBorder(),
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                        ),
+                        maxLines: 1,
+                        onSubmitted: (_) => _send(),
                       ),
                     ),
-                    maxLines: 1,
-                    onSubmitted: (_) => _send(),
-                  ),
+                    const SizedBox(width: 8),
+                    // 单个按钮按流式状态切换：空闲=发送，流式中=停止。
+                    // 始终可点，避免两个按钮互斥禁用造成误触。
+                    ElevatedButton.icon(
+                      onPressed: _isStreaming ? _stop : _send,
+                      icon: Icon(
+                        _isStreaming ? Icons.stop : Icons.send,
+                        size: 16,
+                      ),
+                      label: Text(_isStreaming ? l10n.stop : l10n.send),
+                      style: ElevatedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        backgroundColor: _isStreaming
+                            ? Theme.of(context).colorScheme.errorContainer
+                            : null,
+                        foregroundColor: _isStreaming
+                            ? Theme.of(context).colorScheme.onErrorContainer
+                            : null,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                // 单个按钮按流式状态切换：空闲=发送，流式中=停止。
-                // 始终可点，避免两个按钮互斥禁用造成误触。
-                ElevatedButton.icon(
-                  onPressed: _isStreaming ? _stop : _send,
-                  icon: Icon(_isStreaming ? Icons.stop : Icons.send, size: 16),
-                  label: Text(_isStreaming ? l10n.stop : l10n.send),
-                  style: ElevatedButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    backgroundColor: _isStreaming
-                        ? Theme.of(context).colorScheme.errorContainer
-                        : null,
-                    foregroundColor: _isStreaming
-                        ? Theme.of(context).colorScheme.onErrorContainer
-                        : null,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

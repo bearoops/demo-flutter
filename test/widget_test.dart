@@ -661,4 +661,38 @@ void main() {
       reason: '消息列表应在输入框上方，输入区固定在底部',
     );
   });
+
+  testWidgets('键盘弹出时输入框仍在屏内，消息列表收缩', (tester) async {
+    tester.view.physicalSize = const ui.Size(400, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    final normalInputBottom = tester
+        .getBottomRight(find.byType(ui.TextField))
+        .dy;
+
+    // 模拟键盘占用底部 300px（Scaffold 默认 resizeToAvoidBottomInset=true）
+    await tester.pumpWidget(
+      ui.MediaQuery(
+        data: ui.MediaQueryData(
+          viewInsets: const ui.EdgeInsets.only(bottom: 300),
+        ),
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final withKeyboardInputBottom = tester
+        .getBottomRight(find.byType(ui.TextField))
+        .dy;
+    expect(
+      withKeyboardInputBottom,
+      lessThan(normalInputBottom),
+      reason: '键盘弹出后输入区应上移，不被键盘遮挡',
+    );
+    expect(withKeyboardInputBottom, lessThan(800), reason: '输入框应仍在屏幕可见范围内');
+  });
 }
