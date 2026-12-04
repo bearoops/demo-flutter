@@ -80,8 +80,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 用户点「保存」时才把本地副本写回共享实例。
   void _saveAndPop() {
-    // Web 端只跑 Mock：不把「真实 API」状态写回去。
-    widget.settings.useMock = kIsWeb ? true : _local.useMock;
+    widget.settings.useMock = _local.useMock;
     widget.settings.simulateDrop = _local.simulateDrop;
     widget.settings.simulateFailure = _local.simulateFailure;
     widget.settings.chunkDelayMs = _local.chunkDelayMs;
@@ -131,21 +130,11 @@ class _SettingsPageState extends State<SettingsPage> {
           _SectionTitle(l10n.dataSources),
           SwitchListTile(
             title: Text(l10n.mockMode),
-            subtitle: Text(isWeb
-                ? l10n.webMockOnly
-                : l10n.mockSubtitle(_local.useMock)),
-            value: isWeb ? true : _local.useMock,
-            // Web 端锁定为 Mock，不允许切到真实 API。
-            onChanged: isWeb ? null : (v) => setState(() => _local.useMock = v),
+            subtitle: Text(l10n.mockSubtitle(_local.useMock)),
+            value: _local.useMock,
+            // Web 端也可切到真实 API：底层改用 package:http 流式读取。
+            onChanged: (v) => setState(() => _local.useMock = v),
           ),
-          if (isWeb)
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: Text(
-                l10n.webRealApiHint,
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ),
 
           const Divider(height: 24),
 
@@ -216,14 +205,13 @@ class _SettingsPageState extends State<SettingsPage> {
           _SectionTitle(l10n.realApiConfig),
           if (isWeb)
             Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
               child: Text(
-                l10n.webConfigNotice,
-                style: TextStyle(fontSize: 12, color: Colors.grey),
+                '提示：浏览器直连需服务端允许 CORS，否则会请求失败。',
+                style: TextStyle(fontSize: 12, color: Colors.orange.shade700),
               ),
-            )
-          else ...[
-            Padding(
+            ),
+          Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: TextField(
                 controller: _baseUrlController,
@@ -281,7 +269,6 @@ class _SettingsPageState extends State<SettingsPage> {
                 style: const TextStyle(fontSize: 11, color: Colors.orange),
               ),
             ),
-          ],
 
           const Divider(height: 24),
 

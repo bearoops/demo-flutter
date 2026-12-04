@@ -39,6 +39,7 @@ dependencies:
   flutter_markdown: ^0.7.7+1
   sqflite: ^2.4.6
   path: ^1.9.1
+  http: ^1.6.0 # Web 端流式 SSE（Client.send() 返回 StreamedResponse）
 
 dev_dependencies:
   flutter_test:

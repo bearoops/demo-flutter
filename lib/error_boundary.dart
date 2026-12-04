@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
+import 'network_errors.dart';
 import 'retry_client.dart';
 import 'sse_client.dart';
 
@@ -78,7 +78,7 @@ class FailureClassifier {
       );
     }
 
-    if (error is SocketException) {
+    if (isNetworkError(error)) {
       return FailureState(
         kind: FailureKind.network,
         title: '网络连接中断',
@@ -91,8 +91,8 @@ class FailureClassifier {
       );
     }
 
-    if (error is HttpException) {
-      final msg = error.message;
+    if (isHttpError(error)) {
+      final msg = httpMessage(error);
       if (msg.contains('429')) {
         return FailureState(
           kind: FailureKind.rateLimit,
@@ -225,12 +225,12 @@ class FailingMockClient implements SseChatClient {
   }
 
   Object _errorFor(FailureKind kind) => switch (kind) {
-        FailureKind.network => SocketException('模拟网络连接中断'),
-        FailureKind.rateLimit => HttpException('SSE 请求失败 429: Too Many Requests'),
-        FailureKind.auth => HttpException('SSE 请求失败 401: Invalid API Key'),
-        FailureKind.server => HttpException('SSE 请求失败 503: Service Unavailable'),
+        FailureKind.network => networkException('模拟网络连接中断'),
+        FailureKind.rateLimit => httpException('SSE 请求失败 429: Too Many Requests'),
+        FailureKind.auth => httpException('SSE 请求失败 401: Invalid API Key'),
+        FailureKind.server => httpException('SSE 请求失败 503: Service Unavailable'),
         FailureKind.contentPolicy =>
-          HttpException('SSE 请求失败 400: content policy violation'),
+          httpException('SSE 请求失败 400: content policy violation'),
         FailureKind.unknown => StateError('模拟未知错误'),
       };
 }

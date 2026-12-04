@@ -23,7 +23,6 @@ class AppStrings {
 
   String get mockMode => isEnglish ? 'Mock mode' : 'Mock 模式';
   String get realApi => isEnglish ? 'Real API' : '真实 API';
-  String get webMockMode => isEnglish ? 'Web · Mock mode' : 'Web · Mock 模式';
   String messagesCount(int count) =>
       isEnglish ? '$count messages' : '$count 条消息';
   String get inputHint => isEnglish
@@ -62,12 +61,6 @@ class AppStrings {
   String mockSubtitle(bool on) => isEnglish
       ? (on ? 'Local streaming, no API Key needed' : 'Real API')
       : (on ? '本地逐字推送，无需 API Key' : '真实 API');
-  String get webMockOnly => isEnglish
-      ? 'Web only supports Mock (no dart:io HttpClient; API Key stays off the page)'
-      : 'Web 端仅支持 Mock：浏览器没有 dart:io HttpClient，也不在页面里暴露 API Key';
-  String get webRealApiHint => isEnglish
-      ? 'To demo the real API, run on iOS / Android.'
-      : '需要演示真实大模型请求，请在 iOS / Android 上运行。';
   String get failureDemo => isEnglish ? 'Failure demo' : '故障演示';
   String get simulateDrop => isEnglish ? 'Simulate dropped stream' : '模拟断流（D6）';
   String get simulateDropHint => isEnglish
@@ -119,10 +112,6 @@ class AppStrings {
   String get settingsTip => isEnglish
       ? 'Changes apply when you tap Save.'
       : '提示：修改配置后点「保存」才会生效。';
-  String get webConfigNotice => isEnglish
-      ? 'Real API config is unavailable on Web. Use Mock here, or run on iOS / Android.'
-      : 'Web 端不提供真实 API 配置。浏览器环境没有 dart:io HttpClient，直连还会遇到 CORS 与 Key 暴露问题；请改用 Mock，或在 iOS / Android 上运行真实 API 演示。';
-
   String get historyTitle => isEnglish ? 'Chat history' : '历史会话';
   String get noHistory => isEnglish ? 'No saved chats yet' : '暂无历史会话';
   String historyMeta(int count, String time) =>

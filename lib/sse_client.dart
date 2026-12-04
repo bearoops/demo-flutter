@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+// 平台自适应：IO 用 dart:io HttpClient，Web 用 package:http 流式读取。
+// 两者共用本文件里的 SSE 解析器与 deltasFromEvents。
+export 'llm_sse_client_io.dart' if (dart.library.js_interop) 'llm_sse_client_web.dart';
 
 /// 一条 SSE 事件。
 /// 标准 SSE 格式：
@@ -212,91 +215,6 @@ Stream<String> deltasFromEvents(
 /// 两种 SSE 客户端的公共接口（Dart 隐式接口）。
 abstract class SseChatClient {
   Stream<String> streamChat(List<Map<String, String>> messages);
-}
-
-/// 真实 SSE 客户端：用 dart:io HttpClient 手动处理，完全控制连接生命周期。
-class LlmSseClient implements SseChatClient {
-  final String baseUrl;
-  final String apiKey;
-  final String model;
-
-  /// 建立连接 / 等待响应头的上限。
-  final Duration connectionTimeout;
-
-  /// 连续多久没有收到任何 SSE 事件就判定为空闲超时。
-  final Duration idleTimeout;
-
-  /// 流结束时是否必须见过 `[DONE]`。
-  final bool requireDoneSignal;
-
-  /// 是否请求 OpenAI 兼容接口的 usage 统计。
-  final bool includeUsage;
-
-  /// 收到 usage 时的回调（真实 API 返回精确 token 数）。
-  final void Function(TokenUsage usage)? onUsage;
-
-  HttpClient? _client;
-
-  LlmSseClient({
-    required this.baseUrl,
-    required this.apiKey,
-    required this.model,
-    this.connectionTimeout = const Duration(seconds: 10),
-    this.idleTimeout = const Duration(seconds: 15),
-    this.requireDoneSignal = true,
-    this.includeUsage = true,
-    this.onUsage,
-  });
-
-  /// 建立 SSE 连接，返回文本 delta 流。
-  /// [messages] 形如 [{'role':'user','content':'你好'}]
-  @override
-  Stream<String> streamChat(List<Map<String, String>> messages) async* {
-    _client?.close(force: true);
-    final client = HttpClient()..connectionTimeout = connectionTimeout;
-    _client = client;
-
-    try {
-      final uri = Uri.parse('$baseUrl/chat/completions');
-      final request = await client.postUrl(uri);
-      request.headers
-        ..set('Authorization', 'Bearer $apiKey')
-        ..set('Content-Type', 'application/json')
-        ..set('Accept', 'text/event-stream');
-
-      final body = <String, dynamic>{
-        'model': model,
-        'messages': messages,
-        'stream': true,
-        if (includeUsage) 'stream_options': {'include_usage': true},
-      };
-      request.add(utf8.encode(jsonEncode(body)));
-
-      // 响应头也可能一直不返回，这里单独加超时，避免卡在 await。
-      final response = await request.close().timeout(connectionTimeout);
-      if (response.statusCode != 200) {
-        final body = await response.transform(utf8.decoder).join();
-        throw HttpException('SSE 请求失败 ${response.statusCode}: $body');
-      }
-
-      // P0-5：交给 deltasFromEvents 统一处理空闲超时与 [DONE] 校验。
-      yield* deltasFromEvents(
-        parseSseTextStream(response.transform(utf8.decoder)),
-        idleTimeout: idleTimeout,
-        requireDoneSignal: requireDoneSignal,
-        onUsage: onUsage,
-      );
-    } finally {
-      // 正常结束、异常、用户取消都走这里，避免连接泄漏。
-      client.close(force: true);
-      if (identical(_client, client)) _client = null;
-    }
-  }
-
-  void close() {
-    _client?.close(force: true);
-    _client = null;
-  }
 }
 
 /// Mock SSE 客户端：无 API Key 时用它验证解析与 UI。

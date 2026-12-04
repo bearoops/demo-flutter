@@ -1,21 +1,21 @@
 # 流式 AI 对话 Demo（Flutter）
 
 > 一个用 Flutter 实现的**流式 AI 对话客户端**——输入问题后逐字显示大模型回复。
-> 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android / Web（**Web 端固定 Mock**）。
+> 定位：**AI 客户端岗位求职作品集**，覆盖 JD 高频要求（SSE 流式渲染、断流重试、切后台恢复、失效边界处理），一套代码跑 iOS / Android / Web（三端均可真实 API）。
 >
 > 进度：**第 1 个月 Demo 全部任务已完成**（D2/D6/D7/D8/D9/D10）。对应 [第 1 个月执行计划](../../ios-career-upgrade/plans/第1个月执行计划.md)。
-> ⚠️ 平台验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。Web 端只跑 Mock，原因见 [Web 端限制](#web-端限制)。
+> ⚠️ 平台验证：代码跨平台 + Web 构建通过；**Android 需本机装 SDK、iOS 真机需在正常终端构建**（当前工具沙箱限制），详见 [D10 文档](docs/D10-长列表与双端验证.md)。Web 端也支持真实 API，实现见 [Web 端真实 API](#web-端真实-api条件导入)。
 
 ---
 
 ## 当前功能（D2 已完成）
 
-- ✅ **SSE 流式接收**：`dart:io HttpClient` 手动解析，完全控制连接生命周期
+- ✅ **SSE 流式接收**：IO 用 `dart:io HttpClient`、Web 用 `package:http` 流式读取，共用同一套解析逻辑
 - ✅ **逐字上屏**：`StreamBuilder` 驱动，delta 到达即追加到输出
 - ✅ **Markdown 渲染与复制**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块，文本可选中，代码块与整条回复可一键复制（纯文本回复仍走轻量 `Text`）
 - ✅ **Token 用量展示**：真实 API 请求 `stream_options.include_usage`，把 prompt / completion / total tokens 随消息落盘并显示；Mock 模式用字符数估算并显示「≈」
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
-- ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；**Web 端固定 Mock**（浏览器不支持 `dart:io HttpClient`，也不在页面暴露 Key）
+- ✅ **双模式**：Mock（本地逐字推送，无需 API Key）/ 真实大模型 API 一键切换；三端均可使用
 - ✅ **解析日志**：界面实时列出每个 chunk，便于演示与调试
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：切后台把流式快照（partial / 重试次数）落盘，回前台自动用 partial 重新发起续传；进程被杀后冷启动会询问是否从快照继续
@@ -37,7 +37,7 @@ flutter run
 
 默认进入 **Mock 模式**——输入任意文字点「发送」，即可看到逐字输出，无需配置 API Key。
 
-Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），会**自动锁定 Mock 模式**，不提供真实 API 配置。
+Web 预览用 `flutter run -d chrome`（或 `flutter build web` 后托管），默认 Mock；可在设置页切换到真实 API（注意 CORS 与 Key 暴露，见下方）。
 
 ### 接入真实大模型 API
 
@@ -84,7 +84,8 @@ flutter run \
 |---|---|
 | 框架 | Flutter 3.50 / Dart 3.14 |
 | 状态管理 | `setState`（D2 最小验证）→ 后续换 `Provider` |
-| SSE 解析 | `dart:io HttpClient` + `utf8.decoder` 手动分帧 |
+| SSE 传输 | IO: `dart:io HttpClient` / Web: `package:http StreamedRequest` |
+| SSE 解析 | `utf8.decoder` + 手动分帧，三端共用 |
 | 流式渲染 | `StreamController` + `StreamBuilder` |
 | Markdown | `flutter_markdown`，代码块 / 回复一键复制 |
 | 持久化 | `sqflite` SQLite（会话 / 草稿），`shared_preferences`（API 配置 + Web 回退） |
@@ -146,15 +147,25 @@ flutter test test/error_boundary_test.dart # 仅错误分类测试
 flutter test test/api_config_test.dart  # 仅 API 配置测试
 ```
 
-## Web 端限制
+## Web 端真实 API（条件导入）
 
-Web 版**只跑 Mock 模式**，设置页里的「Mock 模式」开关会被锁定，真实 API 配置区也不展示。原因：
+Web 和移动端**共用一套 UI、解析与重试逻辑**，只有底层 HTTP 客户端按平台切换：
 
-1. 真实 SSE 客户端基于 `dart:io HttpClient`，浏览器环境没有该库，运行时会报 `Unsupported operation`；
-2. 浏览器直连大模型会受 CORS 限制，部分厂商不允许前端直连；
-3. 在页面里填写 API Key 会暴露在前端存储中，不适合公开 Demo。
+| 平台 | 实现 | 说明 |
+|---|---|---|
+| iOS / Android / 桌面 | `dart:io HttpClient` | 完全控制连接生命周期、强制关闭 |
+| Web | `package:http` 的 `Client.send()` | `StreamedResponse.stream` 分块读取 |
 
-需要演示真实 API 时，请在 iOS / Android 上运行；若一定要在 Web 演示，需要额外做一层代理（Cloudflare Worker / Vercel Function）并改用 `package:http` 或 `fetch` 实现流式读取。
+通过 `sse_client.dart` 的条件导出自动选择，SSE 帧解析（`parseSseTextStream`）、`[DONE]` 校验、空闲超时、错误分类与重试全部共用同一份代码——**平台差异被压缩到 HTTP 传输层**。网络异常也做了平台自适应：IO 用原生 `HttpException`/`SocketException`，Web 用等价自定义类型，保证错误分类逻辑一致。
+
+验证：`flutter build web --release` 通过；Web 客户端有本地 HTTP Server 集成测试，覆盖分块 delta、`[DONE]`、非 200 状态码。
+
+### Web 直连的真实限制
+
+1. **CORS**：浏览器直连大模型需服务端允许跨域，部分厂商默认不允许；设置页在 Web 下有提示。若供应商不支持 CORS，需加一层轻量代理（Cloudflare Worker / Vercel Function）。
+2. **Key 暴露**：浏览器端填写的 Key 存在前端，公开部署时不要填生产密钥——Demo 请用专用测试 Key。
+
+需要在浏览器演示真实 API 时，用 `flutter run -d chrome`，在设置页关闭 Mock 并填写配置即可。
 
 ## 为什么用 Flutter 做
 

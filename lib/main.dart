@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -148,11 +147,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       _apiConfigStore = ApiConfigStore(prefs);
       final loadedApi = _apiConfigStore!.load(defaults: _defaultApiConfig);
       _settings.apiConfig = loadedApi;
-      // Mock 开关随 API 配置一起持久化；Web 端强制 Mock（见下方）。
+      // Mock 开关随 API 配置一起持久化（Web 端现在也支持真实 API）。
       _settings.useMock = loadedApi.useMock;
-      // P0-2：Web 端只跑 Mock。浏览器没有 dart:io HttpClient，
-      // 也避免把 API Key 暴露在页面里；即使用户之前在移动端关过 Mock，这里也强制打开。
-      if (kIsWeb) _settings.useMock = true;
 
       // D7：先读草稿，_loadSession() 会清掉已消费的落盘草稿。
       final draft = await _store!.loadDraft();
@@ -241,8 +237,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 收起键盘：点发送按钮或回车提交后都让出屏幕空间给对话
     FocusManager.instance.primaryFocus?.unfocus();
 
-    // Web 端强制 Mock：即使设置里被改成真实 API，也不会走到 dart:io 的 HttpClient。
-    final useMock = kIsWeb || _settings.useMock;
+    // Web 端也走真实 API（package:http 流式读取），不再强制 Mock。
+    final useMock = _settings.useMock;
 
     // 关闭 Mock 却没填 Base URL / Key 时，不要发请求，先引导去设置页。
     if (!useMock && !_settings.apiConfig.isValid) {
@@ -597,9 +593,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (saved == true && !kIsWeb) {
+    if (saved == true) {
       // 以主页面为准同步 useMock（降级到 Mock 等路径也会改它），
-      // 与 API 信息一起持久化。Web 端跳过保存，避免 force-Mock 污染移动端配置。
+      // 与 API 信息一起持久化（Web 端配置也单独存，互不干扰）。
       await _apiConfigStore?.save(
         _settings.apiConfig.copyWith(useMock: _settings.useMock),
       );
@@ -651,19 +647,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               child: Row(
                 children: [
                   Icon(
-                    kIsWeb
-                        ? Icons.public
-                        : (_settings.useMock
-                            ? Icons.science_outlined
-                            : Icons.cloud_outlined),
+                    _settings.useMock ? Icons.science_outlined : Icons.cloud_outlined,
                     size: 14,
                     color: Colors.grey,
                   ),
                   const SizedBox(width: 4),
                   Text(
-                    kIsWeb
-                        ? l10n.webMockMode
-                        : (_settings.useMock ? l10n.mockMode : l10n.realApi),
+                    _settings.useMock ? l10n.mockMode : l10n.realApi,
                     style: const TextStyle(fontSize: 12, color: Colors.grey),
                   ),
                   const Spacer(),

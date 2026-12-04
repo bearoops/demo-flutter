@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
+import 'network_errors.dart';
 import 'sse_client.dart';
 
 /// 一次重试事件的详情（供 UI 显示）。
@@ -30,10 +30,10 @@ class RetryEvent {
 /// - StateError / FormatException / ArgumentError：代码或数据问题，重试也不会好
 /// - 其他未知异常：保守重试
 bool defaultShouldRetry(Object error) {
-  if (error is SocketException || error is TimeoutException) return true;
+  if (isNetworkError(error) || error is TimeoutException) return true;
 
-  if (error is HttpException) {
-    final message = error.message;
+  if (isHttpError(error)) {
+    final message = httpMessage(error);
     if (message.contains('429')) return true;
     if (RegExp(r'5\d\d').hasMatch(message)) return true;
     // 401/403 认证失败、400/内容审核都属于「原样重试无意义」。
@@ -231,7 +231,7 @@ class FlakyMockSseClient implements SseChatClient {
       // 模拟断网：前 failCount 次流在 failAtIndex 处中断
       // 续传那次不再断网，保证重试能成功
       if (!isResume && streamIndex < failCount && i == failAtIndex) {
-        throw SocketException('模拟网络中断（第 ${streamIndex + 1} 次连接）');
+        throw networkException('模拟网络中断（第 ${streamIndex + 1} 次连接）');
       }
 
       yield chunks[i];
