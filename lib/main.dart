@@ -690,15 +690,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 onFallback: _fallbackToMock,
               ),
             ),
-          // 对话区：占满中间，去掉所有调试标签，保持聊天软件的干净界面
+          // 对话区：占满中间，无外层卡片，保持聊天软件的干净界面
           Expanded(
-            child: Container(
-              margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                border: Border.all(color: Colors.grey.shade300),
-                borderRadius: BorderRadius.circular(8),
-              ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               // D10：ListView.builder 懒加载
               child: MessageList(
                 messages: _messages,
