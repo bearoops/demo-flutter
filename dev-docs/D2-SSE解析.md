@@ -54,13 +54,7 @@ await for (final chunk in textStream) {
 
 两者都实现 `SseChatClient` 隐式接口，UI 通过开关切换。
 
-**API Key 不入代码**：真实 API 通过 `--dart-define` 传入：
-```bash
-flutter run \
-  --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
-  --dart-define=LLM_API_KEY=你的key \
-  --dart-define=LLM_MODEL=deepseek-flash
-```
+**API Key 不入代码**：真实 API 的 Base URL / Key 一律在设置页填写并本地持久化，不写入代码、也不通过编译期参数注入。
 
 ## 3. 验收结果
 
@@ -97,18 +91,14 @@ flutter test test/sse_client_test.dart
 export PATH="$HOME/flutter/bin:$PATH"
 cd /Users/issuser/Documents/Repo11/demo-flutter
 
-# Mock 模式（无需 API Key，默认）
 flutter run
-
-# 真实 API 模式
-flutter run \
-  --dart-define=LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4 \
-  --dart-define=LLM_API_KEY=你的key
 ```
 
+Mock 模式默认开启，无需 API Key；要验证真实 API，在设置页关闭 Mock 并填写 Base URL / Key / 模型后保存。
+
 在界面输入任意文字 → 点「发送」→ 观察：
-- 上方「输出」区逐字出现
-- 下方「解析日志」列出每个 chunk
+- 消息列表里回复逐字出现
+- AppBar 日志图标的二级页列出每个 chunk
 - 控制台打印 `[SSE delta]`
 
 ## 5. 与后续任务的衔接

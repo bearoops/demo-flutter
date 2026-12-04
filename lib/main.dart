@@ -95,12 +95,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // 本轮请求的 token 用量（真实 API 或 Mock 估算）
   TokenUsage? _currentUsage;
 
-  // 真实 API 默认值（仅作为 App 内配置的回退，用户填写后覆盖并持久化）。
-  static const ApiConfig _defaultApiConfig = ApiConfig(
-    baseUrl: String.fromEnvironment('LLM_BASE_URL'),
-    apiKey: String.fromEnvironment('LLM_API_KEY'),
-    model: String.fromEnvironment('LLM_MODEL', defaultValue: 'deepseek-flash'),
-  );
+  // 真实 API 默认值：Base URL / Key 一律由用户在设置页填写，不提供编译期回退。
+  static const ApiConfig _defaultApiConfig = ApiConfig(model: 'deepseek-flash');
   ApiConfigStore? _apiConfigStore;
   static const RetryConfig _retryConfig = RetryConfig(
     maxRetries: 3,
@@ -147,7 +143,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // 移动端 / 桌面端用 SQLite（首次自动迁移旧数据），Web 仍用 SharedPreferences。
       _store = await createSessionStore(prefs);
 
-      // 加载 App 内配置的 API（编译期 dart-define 作为默认值回退）
+      // 加载用户在设置页保存的 API 配置
       _apiConfigStore = ApiConfigStore(prefs);
       final loadedApi = _apiConfigStore!.load(defaults: _defaultApiConfig);
       _settings.apiConfig = loadedApi;

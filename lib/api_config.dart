@@ -43,7 +43,7 @@ class ApiConfig {
 /// 设计说明：
 /// - 用 shared_preferences 存明文 —— 这是 **Demo 作品集的权衡**：
 ///   方便演示和跨重启恢复，但真实生产 App 应用 Keychain/Keystore 存密钥。
-/// - 编译期 dart-define 的值作为**默认值/回退**，用户在 App 内的配置覆盖它。
+/// - Base URL 与 Key 只来自用户在 App 内的设置，不提供编译期注入或默认值。
 class ApiConfigStore {
   static const String _keyBaseUrl = 'api_config_base_url';
   static const String _keyApiKey = 'api_config_api_key';
