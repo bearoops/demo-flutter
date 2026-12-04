@@ -10,6 +10,7 @@ import 'failure_view.dart';
 import 'history_page.dart';
 import 'l10n.dart';
 import 'lifecycle.dart';
+import 'log_page.dart';
 import 'message_list.dart';
 import 'retry_client.dart';
 import 'session_store.dart';
@@ -191,11 +192,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final store = _store;
     if (store == null) return;
     _currentSessionId ??= DateTime.now().millisecondsSinceEpoch.toString();
-    await store.saveSession(StoredSession(
-      id: _currentSessionId!,
-      messages: List<StoredMessage>.from(_messages),
-      updatedAt: DateTime.now(),
-    ));
+    await store.saveSession(
+      StoredSession(
+        id: _currentSessionId!,
+        messages: List<StoredMessage>.from(_messages),
+        updatedAt: DateTime.now(),
+      ),
+    );
   }
 
   @override
@@ -212,13 +215,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final snapshot = _tracker.snapshot;
     final store = _store;
     if (snapshot != null && store != null) {
-      unawaited(store.saveDraft(StoredDraft(
-        sessionId: _currentSessionId ?? '',
-        partialContent: snapshot.partialContent,
-        wasStreaming: snapshot.wasStreaming,
-        retryAttempt: snapshot.retryAttempt,
-        savedAt: snapshot.savedAt,
-      )));
+      unawaited(
+        store.saveDraft(
+          StoredDraft(
+            sessionId: _currentSessionId ?? '',
+            partialContent: snapshot.partialContent,
+            wasStreaming: snapshot.wasStreaming,
+            retryAttempt: snapshot.retryAttempt,
+            savedAt: snapshot.savedAt,
+          ),
+        ),
+      );
     }
   }
 
@@ -272,11 +279,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _controller.clear();
 
     // D8：记录用户消息并落盘
-    _messages.add(StoredMessage(
-      role: 'user',
-      content: prompt,
-      timestamp: DateTime.now(),
-    ));
+    _messages.add(
+      StoredMessage(role: 'user', content: prompt, timestamp: DateTime.now()),
+    );
     unawaited(_persist());
 
     setState(() => _isStreaming = true);
@@ -324,8 +329,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       onRetry: (event) {
         _retryAttempt = event.attempt; // D7：快照记录当前重试次数
         _appendLog('🔄 ${event.toString()}');
-        setState(() => _retryStatus = '重试 ${event.attempt}/${_retryConfig.maxRetries} · '
-            '已收 ${event.receivedChars} 字符');
+        setState(
+          () => _retryStatus =
+              '重试 ${event.attempt}/${_retryConfig.maxRetries} · '
+              '已收 ${event.receivedChars} 字符',
+        );
       },
     );
 
@@ -351,17 +359,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               setState(() {});
               // D10：流式输出时自动滚到底部
               if (_scrollController.hasClients) {
-                _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+                _scrollController.jumpTo(
+                  _scrollController.position.maxScrollExtent,
+                );
               }
             },
             onDone: () {
               // D8：保存 assistant 回复
-              _messages.add(StoredMessage(
-                role: 'assistant',
-                content: _output.toString(),
-                timestamp: DateTime.now(),
-                usage: _currentUsage,
-              ));
+              _messages.add(
+                StoredMessage(
+                  role: 'assistant',
+                  content: _output.toString(),
+                  timestamp: DateTime.now(),
+                  usage: _currentUsage,
+                ),
+              );
               unawaited(_persist());
               final usageHint = _currentUsage == null
                   ? ''
@@ -386,12 +398,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _appendLog('❌ ${failure.kind.name}: ${failure.title}');
               // D8：半截内容也落盘，重启后可见
               if (_output.isNotEmpty) {
-                _messages.add(StoredMessage(
-                  role: 'assistant',
-                  content: '${l10n.interruptedPrefix}${_output.toString()}',
-                  timestamp: DateTime.now(),
-                  usage: _currentUsage,
-                ));
+                _messages.add(
+                  StoredMessage(
+                    role: 'assistant',
+                    content: '${l10n.interruptedPrefix}${_output.toString()}',
+                    timestamp: DateTime.now(),
+                    usage: _currentUsage,
+                  ),
+                );
                 unawaited(_persist());
               }
             },
@@ -399,7 +413,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             cancelOnError: true,
           );
     } catch (e) {
-      final failure = _classifier.classify(e, partialContent: _output.toString());
+      final failure = _classifier.classify(
+        e,
+        partialContent: _output.toString(),
+      );
       setState(() {
         _failure = failure;
         _isStreaming = false;
@@ -417,17 +434,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 关键点：已生成的半截内容必须转成一条正式消息，
     // 否则 _isStreaming 变 false 后 MessageList 不再渲染它，看起来像被"删除"
     if (_output.isNotEmpty) {
-      _messages.add(StoredMessage(
-        role: 'assistant',
-        content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
-        timestamp: DateTime.now(),
-      ));
+      _messages.add(
+        StoredMessage(
+          role: 'assistant',
+          content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
+          timestamp: DateTime.now(),
+        ),
+      );
       unawaited(_persist());
     }
 
-    _appendLog(_output.isEmpty
-        ? '⏹ 手动停止'
-        : '⏹ 手动停止，已保留 ${_output.length} 字符');
+    _appendLog(_output.isEmpty ? '⏹ 手动停止' : '⏹ 手动停止，已保留 ${_output.length} 字符');
     setState(() => _isStreaming = false);
   }
 
@@ -485,10 +502,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 非流式状态下 _output 不显示，但保留最后一段回答便于状态提示与续传。
     _output
       ..clear()
-      ..write(session.messages
-          .where((m) => m.role == 'assistant')
-          .map((m) => m.content)
-          .join());
+      ..write(
+        session.messages
+            .where((m) => m.role == 'assistant')
+            .map((m) => m.content)
+            .join(),
+      );
     _log.clear();
     _failure = null;
     _retryStatus = null;
@@ -541,7 +560,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         content: Text(
           l10n.resumeDraftBody(
             draft.partialContent.length,
-            draft.savedAt.toLocal().toString().substring(0, 16).replaceFirst('T', ' '),
+            draft.savedAt
+                .toLocal()
+                .toString()
+                .substring(0, 16)
+                .replaceFirst('T', ' '),
           ),
         ),
         actions: [
@@ -584,6 +607,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
   }
 
+  /// 打开解析日志二级页（SSE chunk 的可观测面）。
+  void _openLogs() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LogPage(logs: List<String>.from(_log)),
+      ),
+    );
+  }
+
   /// 打开二级设置页（演示配置与次要操作都在这里）。
   Future<void> _openSettings() async {
     // 只有设置页显式点「保存」才会返回 true；返回 / 侧滑丢弃修改。
@@ -619,10 +651,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final l10n = AppL10n.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          l10n.appTitle,
-          overflow: TextOverflow.ellipsis,
-        ),
+        title: Text(l10n.appTitle, overflow: TextOverflow.ellipsis),
         backgroundColor: Theme.of(context).colorScheme.inversePrimary,
         actions: [
           IconButton(
@@ -636,122 +665,150 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             onPressed: _isStreaming ? null : _openHistory,
           ),
           IconButton(
+            icon: const Icon(Icons.article_outlined),
+            tooltip: l10n.openParseLog,
+            onPressed: _openLogs,
+          ),
+          IconButton(
             icon: const Icon(Icons.settings),
             tooltip: l10n.settings,
             onPressed: _openSettings,
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // 精简状态条：配置与次要操作已移到「演示设置」二级页面
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
-                children: [
-                  Icon(
-                    _settings.useMock ? Icons.science_outlined : Icons.cloud_outlined,
-                    size: 14,
-                    color: Colors.grey,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    _settings.useMock ? l10n.mockMode : l10n.realApi,
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                  const Spacer(),
-                  Text(
-                    l10n.messagesCount(_messages.length),
-                    style: const TextStyle(fontSize: 12, color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              decoration: InputDecoration(
-                hintText: l10n.inputHint,
-                border: const OutlineInputBorder(),
-              ),
-              onSubmitted: (_) => _send(),
-            ),
-            const SizedBox(height: 12),
-            Row(
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // 精简状态条：配置与次要操作已移到「演示设置」二级页面
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            child: Row(
               children: [
-                ElevatedButton.icon(
-                  onPressed: _isStreaming ? null : _send,
-                  icon: const Icon(Icons.send),
-                  label: Text(l10n.send),
+                Icon(
+                  _settings.useMock
+                      ? Icons.science_outlined
+                      : Icons.cloud_outlined,
+                  size: 14,
+                  color: Colors.grey,
                 ),
-                const SizedBox(width: 8),
-                OutlinedButton.icon(
-                  onPressed: _isStreaming ? _stop : null,
-                  icon: const Icon(Icons.stop),
-                  label: Text(l10n.stop),
+                const SizedBox(width: 4),
+                Text(
+                  _settings.useMock ? l10n.mockMode : l10n.realApi,
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                const Spacer(),
+                Text(
+                  l10n.messagesCount(_messages.length),
+                  style: const TextStyle(fontSize: 12, color: Colors.grey),
                 ),
               ],
             ),
-            // D9：错误态 UI（有错误时显示，含重试/降级按钮）
-            if (_failure != null)
-              FailureView(
+          ),
+          // D9：错误态 UI（有错误时显示，含重试/降级按钮）
+          if (_failure != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: FailureView(
                 failure: _failure!,
                 strings: l10n,
                 onRetry: _retryFromFailure,
                 onFallback: _fallbackToMock,
               ),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Text(l10n.conversationTitle(_messages.length),
-                    style: Theme.of(context).textTheme.titleSmall),
-                const Spacer(),
-                Text(l10n.lazyList,
-                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
-              ],
             ),
-            Expanded(
-              flex: 3,
-              child: Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                // D10：ListView.builder 懒加载，替代 SingleChildScrollView
-                child: MessageList(
-                  messages: _messages,
-                  streamingText: _output.toString(),
-                  isStreaming: _isStreaming,
-                  controller: _scrollController,
-                ),
+          // 对话区：占满中间，聊天软件式布局
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        l10n.conversationTitle(_messages.length),
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const Spacer(),
+                      Text(
+                        l10n.lazyList,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.grey.shade300),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      // D10：ListView.builder 懒加载
+                      child: MessageList(
+                        messages: _messages,
+                        streamingText: _output.toString(),
+                        isStreaming: _isStreaming,
+                        controller: _scrollController,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 12),
-            Text(l10n.parseLogTitle,
-                style: Theme.of(context).textTheme.titleSmall),
-            Expanded(
-              flex: 2,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade100,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: ListView.builder(
-                  itemCount: _log.length,
-                  itemBuilder: (context, index) => Text(
-                    '${index + 1}. ${_log[index]}',
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+          ),
+          // 底部输入区：输入框 + 发送/停止，固定在页面底部（聊天软件式）
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              border: Border(top: BorderSide(color: Colors.grey.shade300)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    decoration: InputDecoration(
+                      hintText: l10n.inputHint,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                    ),
+                    maxLines: 1,
+                    onSubmitted: (_) => _send(),
                   ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                ElevatedButton.icon(
+                  onPressed: _isStreaming ? null : _send,
+                  icon: const Icon(Icons.send, size: 16),
+                  label: Text(l10n.send),
+                  style: ElevatedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                OutlinedButton.icon(
+                  onPressed: _isStreaming ? _stop : null,
+                  icon: const Icon(Icons.stop, size: 16),
+                  label: Text(l10n.stop),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

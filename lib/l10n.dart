@@ -35,6 +35,12 @@ class AppStrings {
   String get lazyList => isEnglish ? 'Lazy list' : '长列表懒加载';
   String get parseLogTitle =>
       isEnglish ? 'Parsed chunks:' : '解析日志（每个 chunk）：';
+  String get parseLogPageTitle =>
+      isEnglish ? 'Parsed chunks' : '解析日志';
+  String get openParseLog =>
+      isEnglish ? 'View parsed chunks' : '解析日志';
+  String get noLogsYet =>
+      isEnglish ? 'No chunks parsed yet. Send a message first.' : '暂无解析日志，先发送一条消息试试';
   String get waiting => isEnglish ? '(Waiting for input…)' : '（等待输入…）';
   String get generating => isEnglish ? 'Generating…' : '生成中…';
   String get copyReply => isEnglish ? 'Copy reply' : '复制回复';

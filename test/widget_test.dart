@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart' as ui;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:demo_flutter/history_page.dart';
+import 'package:demo_flutter/log_page.dart';
+import 'package:demo_flutter/message_list.dart';
 import 'package:demo_flutter/session_store.dart';
 import 'package:demo_flutter/main.dart';
 import 'package:demo_flutter/settings_page.dart';
@@ -525,5 +527,34 @@ void main() {
     ).where((box) => box.size.width > screenWidth + 1).toList();
     expect(oversized, isEmpty,
         reason: '气泡宽度应基于父级约束，不能按 MediaQuery 虚宽计算而溢出屏幕');
+  });
+
+  testWidgets('解析日志已移到二级页，主页面不再显示', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    // 主页面不应有解析日志标题与日志列表项
+    expect(find.text('1. delta: 你好'), findsNothing,
+        reason: '解析日志不应在主页面');
+
+    // 点 AppBar 的日志图标打开二级页
+    await tester.tap(find.byIcon(ui.Icons.article_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LogPage), findsOneWidget);
+    expect(find.text('暂无解析日志，先发送一条消息试试'), findsOneWidget);
+  });
+
+  testWidgets('聊天式布局：输入框与按钮在消息列表下方', (tester) async {
+    await tester.pumpWidget(const MyApp());
+    await tester.enterText(find.byType(ui.TextField), '布局测试');
+    await tester.tap(find.text('发送'));
+    await tester.pumpAndSettle(const Duration(seconds: 2));
+
+    // 消息列表整体应位于输入框之上 —— 输入区固定在页面底部
+    final listBottom = tester.getBottomLeft(find.byType(MessageList)).dy;
+    final inputTop = tester.getTopLeft(find.byType(ui.TextField)).dy;
+    expect(listBottom, lessThanOrEqualTo(inputTop),
+        reason: '消息列表应在输入框上方，输入区固定在底部');
   });
 }
