@@ -102,6 +102,8 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _controller = TextEditingController();
   final _output = StringBuffer();
+  final _reasoning = StringBuffer(); // 思考过程：与正文分流，结束后折叠
+  bool _reasoningDone = false;
   final _log = <String>[];
   final _scrollController = ScrollController(); // D10：长列表滚动控制
 
@@ -169,7 +171,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           _subscription?.cancel();
           _subscription = null;
           _controller.text = AppL10n.of(context).resumeUserPrompt;
-          unawaited(_send(resumePartial: snapshot.partialContent));
+          unawaited(
+            _send(
+              resumePartial: snapshot.partialContent,
+              resumeReasoning: snapshot.reasoning,
+            ),
+          );
         }
       },
     );
@@ -226,7 +233,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           final resume = await _showDraftResumeDialog(draft);
           if (resume) {
             _controller.text = l10n.resumeUserPrompt;
-            unawaited(_send(resumePartial: draft.partialContent));
+            unawaited(
+              _send(
+                resumePartial: draft.partialContent,
+                resumeReasoning: draft.reasoning,
+              ),
+            );
           } else {
             await _store!.clearDraft();
           }
@@ -300,6 +312,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       partialContent: _output.toString(),
       wasStreaming: _isStreaming,
       retryAttempt: _retryAttempt,
+      reasoning: _reasoning.toString(),
     );
 
     // D7：切后台时把快照落盘，进程被系统杀掉后仍可恢复。
@@ -314,6 +327,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             wasStreaming: snapshot.wasStreaming,
             retryAttempt: snapshot.retryAttempt,
             savedAt: snapshot.savedAt,
+            reasoning: snapshot.reasoning,
           ),
         ),
       );
@@ -363,7 +377,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() => _log.add(line));
   }
 
-  Future<void> _send({String? resumePartial}) async {
+  Future<void> _send({String? resumePartial, String? resumeReasoning}) async {
     final l10n = AppL10n.of(context);
     // 分类器带着当前语言：FailureState 的标题 / 建议由它直接产出
     final classifier = FailureClassifier(strings: l10n);
@@ -383,14 +397,24 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       return;
     }
 
-    final isResume = resumePartial != null && resumePartial.isNotEmpty;
+    final isResume = (resumePartial != null && resumePartial.isNotEmpty) ||
+        (resumeReasoning != null && resumeReasoning.isNotEmpty);
     if (isResume) {
-      // 手动重试：输出区从半截内容继续，最终只落一条完整回复。
+      // 手动重试：输出区从半截内容继续，思考过程也接着同一个折叠块。
       _output
         ..clear()
-        ..write(resumePartial);
+        ..write(resumePartial ?? '');
+      if (resumeReasoning != null) {
+        _reasoning
+          ..clear()
+          ..write(resumeReasoning);
+      }
+      // 一旦已有正文，就认为思考阶段已经结束。
+      _reasoningDone = resumePartial != null && resumePartial.isNotEmpty;
     } else {
       _output.clear();
+      _reasoning.clear();
+      _reasoningDone = false;
     }
     _log.clear();
     _retryStatus = null;
@@ -471,6 +495,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       },
     );
 
+    // 思考过程走侧通道：收到片段先展开，正文开始 / 流结束时自动折叠。
+    if (client is ReasoningAwareClient) {
+      (client as ReasoningAwareClient).onReasoning = (text) {
+        if (_reasoningDone) return;
+        setState(() => _reasoning.write(text));
+        _appendLog('thought: ${_truncate(text)}');
+      };
+    }
+
     // P0-1：把历史消息一起带上，支持多轮对话。
     // `_messages` 在调用前已追加当前用户消息，所以这里直接整体组装；
     // 超长历史会按字符预算从最旧的消息开始裁剪。
@@ -487,6 +520,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               // 验收点：控制台能看到逐 chunk 到达
               // ignore: avoid_print
               print('[SSE delta] ${delta.replaceAll('\n', '\\n')}');
+              if (!_reasoningDone) _reasoningDone = true;
               _output.write(delta);
               _appendLog('delta: ${_truncate(delta)}');
               setState(() {});
@@ -506,6 +540,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     content: _output.toString(),
                     timestamp: DateTime.now(),
                     usage: _currentUsage,
+                    reasoning: _reasoning.toString(),
                   ),
                 ),
               );
@@ -516,6 +551,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               setState(() {
                 _isStreaming = false;
                 _retryStatus = null;
+                _reasoningDone = true;
               });
             },
             onError: (Object error) {
@@ -528,6 +564,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 _failure = failure;
                 _isStreaming = false;
                 _retryStatus = null;
+                _reasoningDone = true;
               });
               _appendLog('❌ ${failure.kind.name}: ${failure.title}');
               // D8：半截内容也落盘，重启后可见
@@ -539,6 +576,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       content: '${l10n.interruptedPrefix}${_output.toString()}',
                       timestamp: DateTime.now(),
                       usage: _currentUsage,
+                      reasoning: _reasoning.toString(),
                     ),
                   ),
                 );
@@ -555,6 +593,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       setState(() {
         _failure = failure;
         _isStreaming = false;
+        _reasoningDone = true;
       });
       _appendLog('❌ 连接失败: ${failure.title}');
     }
@@ -568,20 +607,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     // 关键点：已生成的半截内容必须转成一条正式消息，
     // 否则 _isStreaming 变 false 后 MessageList 不再渲染它，看起来像被"删除"
-    if (_output.isNotEmpty) {
+    if (_output.isNotEmpty || _reasoning.isNotEmpty) {
       unawaited(
         _appendMessage(
           StoredMessage(
             role: 'assistant',
-            content: '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
+            content: _output.isEmpty
+                ? ''
+                : '${AppL10n.of(context).stoppedPrefix}${_output.toString()}',
             timestamp: DateTime.now(),
+            reasoning: _reasoning.toString(),
           ),
         ),
       );
     }
 
     _appendLog(_output.isEmpty ? '⏹ 手动停止' : '⏹ 手动停止，已保留 ${_output.length} 字符');
-    setState(() => _isStreaming = false);
+    setState(() {
+      _isStreaming = false;
+      _reasoningDone = true;
+    });
   }
 
   /// D9 恢复动作 1：重试 —— 用已收内容续传。
@@ -596,7 +641,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     _failure = null;
     _controller.text = AppL10n.of(context).resumeUserPrompt;
-    _send(resumePartial: partial);
+    _send(resumePartial: partial, resumeReasoning: _reasoning.toString());
   }
 
   /// 去掉「[生成中断] + 半截内容」这条临时快照消息。
@@ -627,6 +672,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 降级前先记下这次失败留下的半截内容，稍后把它的快照消息清掉，
     // 否则 Mock 完整回复落盘后会与快照叠成两条 assistant 气泡。
     final partial = _failure?.partialContent ?? '';
+    final reasoningForResume = _reasoning.toString();
     _appendLog('🔄 降级到 Mock 模式，继续演示');
     setState(() {
       _settings.useMock = true;
@@ -638,7 +684,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     // 降级切换到 Mock 也要持久化，否则重启会回到真实 API 模式
     unawaited(_saveUseMock());
     _controller.text = AppL10n.of(context).fallbackUserPrompt;
-    _send();
+    _send(resumeReasoning: reasoningForResume);
   }
 
   /// 删除单条消息（长按气泡 → 删除），并同步落盘。
@@ -655,6 +701,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _messages.clear();
     _currentSessionId = null;
     _output.clear();
+    _reasoning.clear();
+    _reasoningDone = false;
     _log.clear();
     _appendLog('🗑 历史已清空');
     setState(() {});
@@ -675,6 +723,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             .map((m) => m.content)
             .join(),
       );
+    _reasoning.clear();
+    _reasoningDone = false;
     _log.clear();
     _failure = null;
     _retryStatus = null;
@@ -697,6 +747,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _currentSessionId = null;
     _messages.clear();
     _output.clear();
+    _reasoning.clear();
+    _reasoningDone = false;
     _log.clear();
     _failure = null;
     _retryStatus = null;
@@ -881,6 +933,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         messages: _messages,
                         streamingText: _output.toString(),
                         isStreaming: _isStreaming,
+                        reasoningText: _reasoning.toString(),
+                        reasoningDone: _reasoningDone,
                         controller: _scrollController,
                         onDelete: _deleteMessage,
                       ),

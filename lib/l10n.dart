@@ -35,6 +35,11 @@ class AppStrings {
   String get waiting => isEnglish ? '(Waiting for input…)' : '（等待输入…）';
   String get generating => isEnglish ? 'Generating…' : '生成中…';
   String get jumpToLatest => isEnglish ? 'Jump to latest' : '跳到最新';
+  String get thinkingTitle => isEnglish ? 'Thinking' : '思考过程';
+  String get thinkingActive => isEnglish ? 'Thinking…' : '思考中…';
+  String get thinkingDone => isEnglish ? 'Done' : '已结束';
+  String get expandThinking => isEnglish ? 'Expand' : '展开';
+  String get collapseThinking => isEnglish ? 'Collapse' : '收起';
   String get copy => isEnglish ? 'Copy' : '复制';
   String get copied => isEnglish ? 'Copied' : '已复制';
 

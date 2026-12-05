@@ -21,6 +21,7 @@ class LifecycleRecord {
 ///
 /// 只保存「恢复所需的信息」，不保存整个 Widget 树：
 /// - 已收到的文本（核心，不能丢）
+/// - 已收到的思考过程（续传后仍折叠显示）
 /// - 是否正在流式接收
 /// - 断线时的重试次数（配合 D6）
 class SessionSnapshot {
@@ -28,12 +29,14 @@ class SessionSnapshot {
   final bool wasStreaming;
   final int retryAttempt;
   final DateTime savedAt;
+  final String reasoning;
 
   const SessionSnapshot({
     required this.partialContent,
     required this.wasStreaming,
     required this.retryAttempt,
     required this.savedAt,
+    this.reasoning = '',
   });
 
   bool get isEmpty => partialContent.isEmpty && !wasStreaming;
@@ -75,6 +78,7 @@ class SessionLifecycleTracker {
     required String partialContent,
     required bool wasStreaming,
     int retryAttempt = 0,
+    String reasoning = '',
   }) {
     final record = LifecycleRecord(
       state: newState,
@@ -92,6 +96,7 @@ class SessionLifecycleTracker {
         wasStreaming: wasStreaming,
         retryAttempt: retryAttempt,
         savedAt: DateTime.now(),
+        reasoning: reasoning,
       );
     } else if (newState == AppLifecycleState.resumed && _snapshot != null) {
       // 回前台：有快照说明切后台时正在流式接收，需要恢复。
@@ -127,11 +132,13 @@ void forwardLifecycleState(
   required String partialContent,
   required bool wasStreaming,
   int retryAttempt = 0,
+  String reasoning = '',
 }) {
   tracker.handleStateChange(
     state,
     partialContent: partialContent,
     wasStreaming: wasStreaming,
     retryAttempt: retryAttempt,
+    reasoning: reasoning,
   );
 }

@@ -267,6 +267,22 @@ void main() {
       expect(deltas.length, greaterThan(1));
       expect(deltas.join(), contains('Mock 流式回复'));
     });
+
+    test('reasoningBuilder 通过独立回调上报思考，不混进正文', () async {
+      final thoughts = <String>[];
+      final client = MockSseClient(
+        chunkDelay: Duration.zero,
+        reasoningBuilder: (_) => '先列个提纲',
+        onReasoning: thoughts.add,
+      );
+
+      final deltas = await client.streamChat([
+        {'role': 'user', 'content': '测试'},
+      ]).toList();
+
+      expect(thoughts, ['先列个提纲']);
+      expect(deltas.join(), isNot(contains('先列个提纲')));
+    });
   });
 
   group('SSE 规范细节', () {
@@ -309,16 +325,39 @@ void main() {
       expect(events[0].retry, isNull);
     });
 
-    test('推理模型的 reasoning_content 在 content 为空时回退输出', () {
+    test('reasoning_content 与正文分离，不回退成正文', () {
       final data =
           '{"choices":[{"delta":{"content":"","reasoning_content":"让我想想"}}]}';
-      expect(extractDelta(data), '让我想想');
+      expect(extractDelta(data), '');
+      expect(extractReasoning(data), '让我想想');
     });
 
-    test('content 非空时优先于 reasoning_content', () {
+    test('同一帧同时有正文和思考时各取各的', () {
       final data =
           '{"choices":[{"delta":{"content":"最终答案","reasoning_content":"思考中"}}]}';
       expect(extractDelta(data), '最终答案');
+      expect(extractReasoning(data), '思考中');
+    });
+
+    test('deltasFromEvents 把思考片段回调出去且不混入正文流', () async {
+      final events = Stream<SseEvent>.fromIterable([
+        const SseEvent(
+          data: '{"choices":[{"delta":{"reasoning_content":"先想想"}}]}',
+        ),
+        const SseEvent(
+          data: '{"choices":[{"delta":{"content":"答案"}}]}',
+        ),
+        const SseEvent(data: '[DONE]'),
+      ]);
+      final thoughts = <String>[];
+
+      final deltas = await deltasFromEvents(
+        events,
+        onReasoning: thoughts.add,
+      ).toList();
+
+      expect(deltas, ['答案']);
+      expect(thoughts, ['先想想']);
     });
 
     test('event: error 帧抛出 SseServerException，不当作 delta', () async {

@@ -117,6 +117,25 @@ void main() {
       expect(events.first.attempt, 1);
     });
 
+    test('重试不会重复上报已经结束的思考内容', () async {
+      final thoughts = <String>[];
+      final client = RetryingSseClient(
+        inner: _ReasoningFlakyClient(),
+        config: const RetryConfig(
+          maxRetries: 1,
+          initialDelay: Duration(milliseconds: 1),
+        ),
+        onReasoning: thoughts.add,
+      );
+
+      final deltas = await client.streamChat([
+        {'role': 'user', 'content': '测试'},
+      ]).toList();
+
+      expect(thoughts, ['思考片段'], reason: '正文开始后重试不应再次上报思考');
+      expect(deltas.join(), contains('续传成功'));
+    });
+
     test('重试耗尽时抛 RetryExhaustedException 并携带已收内容', () async {
       // 一个总是失败的内层客户端
       final alwaysFail = _AlwaysFailClient();
@@ -442,6 +461,22 @@ class _CountingFailClient implements SseChatClient {
     calls++;
     yield '半截内容';
     throw errorFactory();
+  }
+}
+
+/// 每次调用都上报思考，第一次断线 —— 验证重试层不会重复转发思考。
+class _ReasoningFlakyClient implements SseChatClient, ReasoningAwareClient {
+  int _calls = 0;
+
+  @override
+  void Function(String reasoning)? onReasoning;
+
+  @override
+  Stream<String> streamChat(List<Map<String, String>> messages) async* {
+    onReasoning?.call('思考片段');
+    yield '半截正文';
+    if (_calls++ == 0) throw SocketException('模拟断网');
+    yield '续传成功';
   }
 }
 

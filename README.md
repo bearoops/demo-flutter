@@ -14,6 +14,7 @@
 
 - ✅ **SSE 流式接收**：IO 用 `dart:io HttpClient`、Web 用 `package:http` 流式读取，共用同一套解析逻辑
 - ✅ **逐字上屏**：`Stream<String>` 订阅后把 delta 直接追加进 `StringBuffer` 并 `setState`，由 `ListView.builder` 渲染；不做额外缓冲，到达即上屏
+- ✅ **思考过程折叠**：推理模型的 `reasoning_content` 通过独立回调分流，生成时展开、正文开始 / 流结束时自动折叠成「思考过程」区块；与正文用底色和左边框区分，历史消息也保留该区块（可手动展开）
 - ✅ **Markdown 渲染与消息操作**：助手回复用 `flutter_markdown` 渲染标题 / 列表 / 代码块（纯文本回复走轻量 `Text`）；长按任意消息气泡弹出「复制 / 删除」菜单
 - ✅ **Token 用量展示**：真实 API 请求 `stream_options.include_usage`，把 prompt / completion / total tokens 随消息落盘并显示；Mock 模式用字符数估算并显示「≈」
 - ✅ **多轮上下文**：把历史 user/assistant 消息一起发给模型，支持连续追问；按字符预算裁剪旧消息，避免请求体无限增长
@@ -21,7 +22,7 @@
 - ✅ **解析日志**：每个 chunk 记录到二级页面（AppBar 的日志图标），主页面保持聊天软件的干净布局
 - ✅ **断流重试**：指数退避最多 3 次，重试时把已收内容作为上下文续传，**内容不丢不重复**（每轮从原始请求重建，多次重试只有一组续传上下文）；校验 `[DONE]` 结束帧，15s 无数据自动超时；界面可一键模拟断网
 - ✅ **切后台恢复（D7）**：切后台把流式快照（partial / 重试次数）落盘，回前台自动用 partial 重新发起续传；进程被杀后冷启动会询问是否从快照继续
-- ✅ **会话持久化（D8）**：移动端 / 桌面端用 SQLite（`sqflite`）落盘，**杀进程重启后历史仍在**；消息级增量写入（追加一条消息只写一行，不重写整条会话）；Web 回退 SharedPreferences；存储层抽象可替换，首次启动自动迁移旧数据（含 v1 整包表 → v2 消息表）
+- ✅ **会话持久化（D8）**：移动端 / 桌面端用 SQLite（`sqflite`）落盘，**杀进程重启后历史仍在**；消息级增量写入（追加一条消息只写一行，不重写整条会话）；Web 回退 SharedPreferences；存储层抽象可替换，首次启动自动迁移旧数据（含 v1 整包表 → v2 消息表 → v3 思考列）
 - ✅ **多会话管理**：顶栏「新对话」清空当前界面但保留历史，「历史会话」列表可打开 / 删除任意会话
 - ✅ **中英双语**：设置页顶部可切换中文 / English（保存后生效、重启保持），主界面、设置、历史、错误态与 Mock 回复同步切换
 - ✅ **失效边界（D9）**：6 类错误分类（网络/限流/认证/服务/审核/未知），按类型决定**该不该重试**；错误态 UI 含重试/Mock 降级/半截内容展开；界面可模拟任意错误类型
@@ -158,7 +159,7 @@ dev-docs/               # 开发设计文档（不发布）
 
 ```bash
 flutter analyze                         # 静态分析
-flutter test                            # 全部测试（当前 159 个通过，基线见 dev-docs/待办问题清单.md）
+flutter test                            # 全部测试（当前 168 个通过，基线见 dev-docs/待办问题清单.md）
 flutter test test/chat_context_test.dart # 仅多轮上下文测试
 flutter test test/sse_client_test.dart  # 仅 SSE 解析测试
 flutter test test/retry_client_test.dart # 仅断流重试测试

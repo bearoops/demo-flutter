@@ -114,10 +114,15 @@ class RetryConfig {
 /// 2. 指数退避，避免服务端限流时雪上加霜。
 /// 3. 重试期间已 yield 的 delta 不撤回 —— 用户看到的内容永不丢失。
 /// 4. 通过 [onRetry] 回调把重试状态暴露给 UI（面试可演示）。
-class RetryingSseClient implements SseChatClient {
+class RetryingSseClient implements SseChatClient, ReasoningAwareClient {
   final SseChatClient inner;
   final RetryConfig config;
   final void Function(RetryEvent)? onRetry;
+
+  /// 推理内容转发给 UI（只在正文出现前转发，重试不会重复上报思考）。
+  @override
+  void Function(String reasoning)? onReasoning;
+  bool _reasoningDone = false;
 
   /// 可注入的重试判定，默认用 [defaultShouldRetry]。
   /// 测试或特殊业务可以覆盖（例如只对网络错误重试）。
@@ -140,10 +145,24 @@ class RetryingSseClient implements SseChatClient {
     this.shouldRetry = defaultShouldRetry,
     this.resumePrompt = defaultResumePrompt,
     this.initialPartial = '',
-  });
+    this.onReasoning,
+  }) {
+    // 重试层只装饰正文流；思考片段由底层客户端回调上来再转发。
+    if (inner is ReasoningAwareClient) {
+      (inner as ReasoningAwareClient).onReasoning = _forwardReasoning;
+    }
+  }
+
+  void _forwardReasoning(String reasoning) {
+    if (_reasoningDone) return;
+    onReasoning?.call(reasoning);
+  }
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
+    // 新一轮请求重新允许思考上报；一旦正文开始，后续重试不再重复上报。
+    _reasoningDone = false;
+
     // 原始请求快照（拷贝一份，不受调用方后续修改影响）。
     // 每轮重试都从它重建请求体，绝不就地累加续传上下文 —— 否则第 2 次
     // 重试会同时带着旧 partial、旧续传指令和新 partial（H2）。
@@ -161,6 +180,8 @@ class RetryingSseClient implements SseChatClient {
 
       try {
         await for (final delta in inner.streamChat(requestMessages)) {
+          // 正文开始 = 思考阶段结束；后续重试即使再次产出 reasoning 也丢弃。
+          _reasoningDone = true;
           received.write(delta);
           yield delta; // 实时推送，已收内容不缓存到最后
         }

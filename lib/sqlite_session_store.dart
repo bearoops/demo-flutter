@@ -21,7 +21,8 @@ class SqliteSessionStore implements SessionStore {
   ///
   /// v1：`sessions(id, payload, updated_at)` 整包 JSON。
   /// v2：`sessions(id, updated_at)` + `messages(...)` 消息级。
-  static const int schemaVersion = 2;
+  /// v3：`messages.reasoning` 单独存思考过程（正文仍是不可变主体）。
+  static const int schemaVersion = 3;
 
   final Database _db;
 
@@ -35,7 +36,7 @@ class SqliteSessionStore implements SessionStore {
       p.join(dbPath, databaseName),
       version: schemaVersion,
       onCreate: createTables,
-      // v1 → v2：createTables 内部会检测旧的 payload 列并做摊平迁移。
+      // v1 → v2 摊平旧 payload；v2 → v3 补 reasoning 列。
       onUpgrade: (db, oldVersion, newVersion) => createTables(db, newVersion),
     );
     return SqliteSessionStore(db);
@@ -54,6 +55,21 @@ class SqliteSessionStore implements SessionStore {
       return;
     }
     await _createSchema(db);
+    // v2 的库已经存在：CREATE IF NOT EXISTS 不会补列，需要显式升级。
+    if (!await _hasColumn(db, 'messages', 'reasoning')) {
+      await db.execute(
+        "ALTER TABLE messages ADD COLUMN reasoning TEXT NOT NULL DEFAULT ''",
+      );
+    }
+  }
+
+  static Future<bool> _hasColumn(
+    Database db,
+    String table,
+    String column,
+  ) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    return columns.any((c) => c['name'] == column);
   }
 
   static Future<void> _createSchema(Database db) async {
@@ -69,6 +85,7 @@ class SqliteSessionStore implements SessionStore {
         session_id TEXT NOT NULL,
         role TEXT NOT NULL,
         content TEXT NOT NULL,
+        reasoning TEXT NOT NULL DEFAULT '',
         timestamp INTEGER NOT NULL,
         prompt_tokens INTEGER,
         completion_tokens INTEGER,
@@ -153,6 +170,7 @@ class SqliteSessionStore implements SessionStore {
       'session_id': sessionId,
       'role': message.role,
       'content': message.content,
+      'reasoning': message.reasoning,
       'timestamp': message.timestamp.millisecondsSinceEpoch,
       'prompt_tokens': usage?.promptTokens,
       'completion_tokens': usage?.completionTokens,
@@ -169,6 +187,7 @@ class SqliteSessionStore implements SessionStore {
     return StoredMessage(
       role: row['role'] as String? ?? 'user',
       content: row['content'] as String? ?? '',
+      reasoning: row['reasoning'] as String? ?? '',
       timestamp: DateTime.fromMillisecondsSinceEpoch(
         row['timestamp'] as int? ?? 0,
       ),

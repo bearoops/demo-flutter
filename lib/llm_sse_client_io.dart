@@ -7,7 +7,7 @@ import 'sse_client.dart';
 ///
 /// 用 dart:io HttpClient 手动处理，完全控制连接生命周期、
 /// 连接超时与强制关闭，避免连接泄漏。
-class LlmSseClient implements SseChatClient {
+class LlmSseClient implements SseChatClient, ReasoningAwareClient {
   final String baseUrl;
   final String apiKey;
   final String model;
@@ -26,6 +26,10 @@ class LlmSseClient implements SseChatClient {
 
   /// 收到 usage 时的回调（真实 API 返回精确 token 数）。
   final void Function(TokenUsage usage)? onUsage;
+
+  /// 推理模型的思考片段单独上报（不进正文流）。
+  @override
+  void Function(String reasoning)? onReasoning;
 
   HttpClient? _client;
 
@@ -77,6 +81,7 @@ class LlmSseClient implements SseChatClient {
         idleTimeout: idleTimeout,
         requireDoneSignal: requireDoneSignal,
         onUsage: onUsage,
+        onReasoning: onReasoning,
       );
     } finally {
       // 正常结束、异常、用户取消都走这里，避免连接泄漏。

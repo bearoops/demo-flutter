@@ -35,6 +35,10 @@ class MessageList extends StatelessWidget {
   final List<StoredMessage> messages;
   final String streamingText; // 正在流式生成的文本
   final bool isStreaming;
+
+  /// 本轮已经收到的思考过程；结束后自动折叠，与正文视觉分离。
+  final String reasoningText;
+  final bool reasoningDone;
   final ScrollController? controller;
   final CopyTextCallback? onCopy;
   final DeleteMessageCallback? onDelete;
@@ -44,6 +48,8 @@ class MessageList extends StatelessWidget {
     required this.messages,
     required this.streamingText,
     required this.isStreaming,
+    this.reasoningText = '',
+    this.reasoningDone = false,
     this.controller,
     this.onCopy,
     this.onDelete,
@@ -71,7 +77,11 @@ class MessageList extends StatelessWidget {
       itemBuilder: (context, index) {
         // 最后一项且正在流式 → 显示实时生成的文本
         if (isStreaming && index == messages.length) {
-          return _StreamingBubble(text: streamingText);
+          return _StreamingBubble(
+            text: streamingText,
+            reasoningText: reasoningText,
+            reasoningDone: reasoningDone,
+          );
         }
         return _MessageBubble(
           message: messages[index],
@@ -190,6 +200,11 @@ class _MessageBubble extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (!isUser && message.reasoning.isNotEmpty)
+                  _ThinkingBlock(
+                    text: message.reasoning,
+                    isDone: true,
+                  ),
                 if (useMarkdown)
                   // 关闭文本选择：长按由外层 GestureDetector 接管弹出复制/删除菜单，
                   // selectable:true 会抢走长按并弹出系统文本选择工具栏。
@@ -224,11 +239,120 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
+/// 思考过程：生成中展开，结束后自动折叠；与正文用底色 / 边框区分。
+///
+/// 用户可以在结束后手动展开查看，但每次「思考结束」都会回到折叠态，
+/// 避免长思考把正文挤到屏幕外。
+class _ThinkingBlock extends StatefulWidget {
+  final String text;
+  final bool isDone;
+
+  const _ThinkingBlock({required this.text, required this.isDone});
+
+  @override
+  State<_ThinkingBlock> createState() => _ThinkingBlockState();
+}
+
+class _ThinkingBlockState extends State<_ThinkingBlock> {
+  late bool _expanded = !widget.isDone;
+
+  @override
+  void didUpdateWidget(covariant _ThinkingBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 思考刚结束 → 自动收起；之后用户手动展开不会被下一次 rebuild 打断。
+    if (!oldWidget.isDone && widget.isDone && _expanded) {
+      setState(() => _expanded = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppL10n.of(context);
+    final status = widget.isDone ? l10n.thinkingDone : l10n.thinkingActive;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.teal.shade50,
+        border: Border(
+          left: BorderSide(color: Colors.teal.shade300, width: 3),
+        ),
+        borderRadius: const BorderRadius.only(
+          topRight: Radius.circular(8),
+          bottomRight: Radius.circular(8),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: const ValueKey('thinking_toggle'),
+            onTap: () => setState(() => _expanded = !_expanded),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.lightbulb_outline,
+                    size: 14,
+                    color: Colors.teal.shade700,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${l10n.thinkingTitle} · $status',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.teal.shade800,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    widget.isDone
+                        ? (_expanded
+                            ? l10n.collapseThinking
+                            : l10n.expandThinking)
+                        : '',
+                    style: TextStyle(fontSize: 11, color: Colors.teal.shade700),
+                  ),
+                  Icon(
+                    _expanded ? Icons.expand_less : Icons.expand_more,
+                    size: 16,
+                    color: Colors.teal.shade700,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (_expanded && widget.text.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 8),
+              child: Text(
+                widget.text,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: Colors.teal.shade900,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// 正在流式生成的消息（带光标动画提示）。
 class _StreamingBubble extends StatelessWidget {
   final String text;
+  final String reasoningText;
+  final bool reasoningDone;
 
-  const _StreamingBubble({required this.text});
+  const _StreamingBubble({
+    required this.text,
+    this.reasoningText = '',
+    this.reasoningDone = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -243,9 +367,17 @@ class _StreamingBubble extends StatelessWidget {
             color: Colors.blue.shade50,
             borderRadius: BorderRadius.circular(12),
           ),
-          child: Text(
-            text.isEmpty ? AppL10n.of(context).generating : '$text▍',
-            style: const TextStyle(fontSize: 15),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (reasoningText.isNotEmpty)
+                _ThinkingBlock(text: reasoningText, isDone: reasoningDone),
+              Text(
+                text.isEmpty ? AppL10n.of(context).generating : '$text▍',
+                style: const TextStyle(fontSize: 15),
+              ),
+            ],
           ),
         ),
       ),

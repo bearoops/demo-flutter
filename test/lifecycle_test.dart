@@ -46,6 +46,25 @@ void main() {
       expect(tracker.isInBackground, isFalse);
     });
 
+    test('快照同时保存思考内容，回前台原样交回', () {
+      SessionSnapshot? resumed;
+      final tracker = SessionLifecycleTracker(onResume: (s) => resumed = s);
+
+      tracker.handleStateChange(
+        AppLifecycleState.paused,
+        partialContent: '半截正文',
+        wasStreaming: true,
+        reasoning: '中断前的思考',
+      );
+      tracker.handleStateChange(
+        AppLifecycleState.resumed,
+        partialContent: '半截正文',
+        wasStreaming: false,
+      );
+
+      expect(resumed!.reasoning, '中断前的思考');
+    });
+
     test('后台时未在流式接收 → 不保存快照', () {
       final tracker = SessionLifecycleTracker();
 

@@ -11,11 +11,16 @@ class StoredMessage {
   final DateTime timestamp;
   final TokenUsage? usage;
 
+  /// 推理模型的思考过程，与正文分开保存；UI 结束后折叠显示。
+  /// 旧数据没有这个字段，读取时按空串处理。
+  final String reasoning;
+
   const StoredMessage({
     required this.role,
     required this.content,
     required this.timestamp,
     this.usage,
+    this.reasoning = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -23,6 +28,7 @@ class StoredMessage {
         'content': content,
         'timestamp': timestamp.toIso8601String(),
         if (usage != null) 'usage': usage!.toJson(),
+        if (reasoning.isNotEmpty) 'reasoning': reasoning,
       };
 
   factory StoredMessage.fromJson(Map<String, dynamic> json) => StoredMessage(
@@ -32,6 +38,7 @@ class StoredMessage {
         usage: json['usage'] is Map<String, dynamic>
             ? TokenUsage.fromJson(json['usage'] as Map<String, dynamic>)
             : null,
+        reasoning: json['reasoning'] as String? ?? '',
       );
 
   @override
@@ -73,12 +80,16 @@ class StoredDraft {
   final int retryAttempt;
   final DateTime savedAt;
 
+  /// 中断时已经收到的思考内容，续传后仍归同一个折叠区块。
+  final String reasoning;
+
   const StoredDraft({
     required this.sessionId,
     required this.partialContent,
     required this.wasStreaming,
     required this.retryAttempt,
     required this.savedAt,
+    this.reasoning = '',
   });
 
   bool get canResume => wasStreaming && partialContent.isNotEmpty;
@@ -89,6 +100,7 @@ class StoredDraft {
         'wasStreaming': wasStreaming,
         'retryAttempt': retryAttempt,
         'savedAt': savedAt.toIso8601String(),
+        'reasoning': reasoning,
       };
 
   factory StoredDraft.fromJson(Map<String, dynamic> json) => StoredDraft(
@@ -98,6 +110,7 @@ class StoredDraft {
         retryAttempt: json['retryAttempt'] as int? ?? 0,
         savedAt: DateTime.tryParse(json['savedAt'] as String? ?? '') ??
             DateTime.fromMillisecondsSinceEpoch(0),
+        reasoning: json['reasoning'] as String? ?? '',
       );
 }
 

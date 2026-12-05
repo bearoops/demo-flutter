@@ -83,6 +83,32 @@ void main() {
       expect(restored.messages.single.usage!.estimated, isTrue);
     });
 
+    test('思考过程随消息序列化，旧数据缺省为空串', () {
+      final session = StoredSession(
+        id: 's-thought',
+        updatedAt: DateTime.now(),
+        messages: [
+          StoredMessage(
+            role: 'assistant',
+            content: '答案',
+            reasoning: '先想想',
+            timestamp: DateTime.now(),
+          ),
+        ],
+      );
+      final restored = StoredSession.fromJson(
+        jsonDecode(jsonEncode(session.toJson())) as Map<String, dynamic>,
+      );
+      expect(restored.messages.single.reasoning, '先想想');
+
+      final legacy = StoredMessage.fromJson({
+        'role': 'assistant',
+        'content': '旧回复',
+        'timestamp': DateTime.now().toIso8601String(),
+      });
+      expect(legacy.reasoning, '');
+    });
+
   group('InMemorySessionStore 会话管理', () {
     test('保存后能加载', () async {
       final store = InMemorySessionStore();
@@ -159,6 +185,7 @@ void main() {
         wasStreaming: true,
         retryAttempt: 2,
         savedAt: DateTime.parse('2026-12-03T10:00:00.000'),
+        reasoning: '中断前的思考',
       );
 
       final restored = StoredDraft.fromJson(
@@ -170,6 +197,7 @@ void main() {
       expect(restored.wasStreaming, isTrue);
       expect(restored.retryAttempt, 2);
       expect(restored.savedAt, draft.savedAt);
+      expect(restored.reasoning, '中断前的思考');
       expect(restored.canResume, isTrue);
     });
 

@@ -15,7 +15,7 @@ import 'sse_client.dart';
 ///
 /// 注意：浏览器直连大模型需要服务端允许 CORS（部分厂商默认不允许），
 /// 这是浏览器安全模型限制，不是客户端代码问题。
-class LlmSseClient implements SseChatClient {
+class LlmSseClient implements SseChatClient, ReasoningAwareClient {
   final String baseUrl;
   final String apiKey;
   final String model;
@@ -34,6 +34,10 @@ class LlmSseClient implements SseChatClient {
 
   /// 收到 usage 时的回调（真实 API 返回精确 token 数）。
   final void Function(TokenUsage usage)? onUsage;
+
+  /// 推理模型的思考片段单独上报（不进正文流）。
+  @override
+  void Function(String reasoning)? onReasoning;
 
   final http.Client _httpClient;
 
@@ -89,6 +93,7 @@ class LlmSseClient implements SseChatClient {
         idleTimeout: idleTimeout,
         requireDoneSignal: requireDoneSignal,
         onUsage: onUsage,
+        onReasoning: onReasoning,
       );
     } finally {
       // send 失败或流被取消时，确保 request 关闭，释放底层连接。

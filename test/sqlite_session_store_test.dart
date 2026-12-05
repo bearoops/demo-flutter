@@ -203,6 +203,23 @@ void main() {
       expect((await store.loadSession('s1'))!.messages.single.usage, isNull);
     });
 
+    test('思考过程随消息落盘并与正文分开', () async {
+      await store.appendMessage(
+        's-thought',
+        StoredMessage(
+          role: 'assistant',
+          content: '最终答案',
+          reasoning: '先列提纲',
+          timestamp: DateTime(2026, 12, 3, 10),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 10),
+      );
+
+      final message = (await store.loadSession('s-thought'))!.messages.single;
+      expect(message.content, '最终答案');
+      expect(message.reasoning, '先列提纲');
+    });
+
     test('saveSession 全量覆盖会清掉旧消息行', () async {
       final base = DateTime(2026, 12, 3, 10);
       await store.appendMessage(
@@ -257,6 +274,73 @@ void main() {
       expect(sessions.first.messages.length, 3);
       expect(sessions.first.messages.last.content, 's2 追加');
       expect(sessions.last.messages.length, 2);
+    });
+  });
+
+  group('v2 → v3 迁移', () {
+    test('旧 messages 表补上 reasoning 列，旧消息读回为空串', () async {
+      await db.close();
+      db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+      await db.execute('''
+        CREATE TABLE sessions (
+          id TEXT PRIMARY KEY,
+          updated_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE messages (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          session_id TEXT NOT NULL,
+          role TEXT NOT NULL,
+          content TEXT NOT NULL,
+          timestamp INTEGER NOT NULL,
+          prompt_tokens INTEGER,
+          completion_tokens INTEGER,
+          total_tokens INTEGER,
+          estimated INTEGER
+        )
+      ''');
+      await db.execute('''
+        CREATE TABLE draft (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          payload TEXT NOT NULL
+        )
+      ''');
+      await db.insert('sessions', {
+        'id': 'old',
+        'updated_at': DateTime(2026, 12, 3, 10).millisecondsSinceEpoch,
+      });
+      await db.insert('messages', {
+        'session_id': 'old',
+        'role': 'assistant',
+        'content': '旧回复',
+        'timestamp': DateTime(2026, 12, 3, 10).millisecondsSinceEpoch,
+      });
+      store = SqliteSessionStore(db);
+
+      await SqliteSessionStore.createTables(db);
+
+      final columns = await db.rawQuery('PRAGMA table_info(messages)');
+      expect(
+        columns.any((c) => c['name'] == 'reasoning'),
+        isTrue,
+        reason: 'v2 库升级后应有 reasoning 列',
+      );
+      final old = (await store.loadSession('old'))!.messages.single;
+      expect(old.content, '旧回复');
+      expect(old.reasoning, '');
+
+      await store.appendMessage(
+        'old',
+        StoredMessage(
+          role: 'assistant',
+          content: '新回复',
+          reasoning: '新思考',
+          timestamp: DateTime(2026, 12, 3, 11),
+        ),
+        updatedAt: DateTime(2026, 12, 3, 11),
+      );
+      expect((await store.loadSession('old'))!.messages.last.reasoning, '新思考');
     });
   });
 

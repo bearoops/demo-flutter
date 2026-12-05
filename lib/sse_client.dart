@@ -224,12 +224,12 @@ Stream<SseEvent> parseSseTextStream(Stream<String> textStream) async* {
   }
 }
 
-/// 从一条 SSE 事件的 data 中解析出 LLM 返回的文本 delta。
+/// 从一条 SSE 事件的 data 中解析出 LLM 返回的**正文** delta。
 ///
 /// 兼容格式：
 /// - OpenAI 兼容: {"choices":[{"delta":{"content":"你"}}]}
-/// - 推理模型（DeepSeek R1 / o1 等）: `delta.reasoning_content` 承载思考过程，
-///   `content` 是最终答案。content 为空时回退到 reasoning_content，避免思考过程丢失。
+/// - 推理模型（DeepSeek R1 / o1 等）: `delta.reasoning_content` 是思考过程，
+///   由 [extractReasoning] 单独取出；这里只返回 `content`，两者不再混进正文。
 /// - 纯文本: 直接返回字符串内容
 String? extractDelta(String data) {
   if (data == '[DONE]') return null;
@@ -240,13 +240,28 @@ String? extractDelta(String data) {
     final first = choices.first as Map<String, dynamic>;
     final delta = first['delta'] as Map<String, dynamic>?;
     if (delta == null) return null;
-    final content = delta['content'] as String?;
-    if (content != null && content.isNotEmpty) return content;
-    // content 空/缺失时回退到推理内容
-    return delta['reasoning_content'] as String?;
+    return delta['content'] as String?;
   } catch (_) {
     // 非 JSON：当作纯文本处理
     return data;
+  }
+}
+
+/// 取出推理模型的思考片段（与正文分流）。
+///
+/// 只在 JSON 的 `delta.reasoning_content` 里找；纯文本 / usage 帧返回 null。
+String? extractReasoning(String data) {
+  if (data == '[DONE]') return null;
+  try {
+    final json = jsonDecode(data) as Map<String, dynamic>;
+    final choices = json['choices'] as List<dynamic>?;
+    if (choices == null || choices.isEmpty) return null;
+    final first = choices.first as Map<String, dynamic>;
+    final delta = first['delta'] as Map<String, dynamic>?;
+    if (delta == null) return null;
+    return delta['reasoning_content'] as String?;
+  } catch (_) {
+    return null;
   }
 }
 
@@ -281,6 +296,7 @@ Stream<String> deltasFromEvents(
   Duration? idleTimeout,
   bool requireDoneSignal = true,
   void Function(TokenUsage usage)? onUsage,
+  void Function(String reasoning)? onReasoning,
 }) async* {
   var sawDone = false;
   final source = idleTimeout == null ? events : events.timeout(idleTimeout);
@@ -299,6 +315,12 @@ Stream<String> deltasFromEvents(
     // usage 通常在最后一个 data 帧里，且没有 choices。
     final usage = extractUsage(event.data);
     if (usage != null) onUsage?.call(usage);
+    // 推理内容走独立回调，UI 才能把它折叠成「思考过程」区块；
+    // 不再像旧版那样在 content 为空时回退成正文（H：正文/思考混在一起）。
+    final reasoning = extractReasoning(event.data);
+    if (reasoning != null && reasoning.isNotEmpty) {
+      onReasoning?.call(reasoning);
+    }
     final delta = extractDelta(event.data);
     if (delta != null && delta.isNotEmpty) yield delta;
   }
@@ -313,22 +335,41 @@ abstract class SseChatClient {
   Stream<String> streamChat(List<Map<String, String>> messages);
 }
 
+/// 能把 `reasoning_content` 单独上报给 UI 的客户端。
+///
+/// 思考过程不混进 [SseChatClient.streamChat] 的正文流，避免重试续传时
+/// 被当成回答内容反复发送；实现者用它把片段转发到 UI 的折叠区块。
+abstract class ReasoningAwareClient {
+  void Function(String reasoning)? onReasoning;
+}
+
 /// Mock SSE 客户端：无 API Key 时用它验证解析与 UI。
 /// 用 StreamController 模拟服务端逐块推送，正是 Flutter 流式 UI 的标准测试手法。
-class MockSseClient implements SseChatClient {
+class MockSseClient implements SseChatClient, ReasoningAwareClient {
   final Duration chunkDelay;
   final void Function(TokenUsage usage)? onUsage;
   final String Function(String prompt)? replyBuilder;
+
+  /// 演示/测试推理模型：先上报一段思考内容，再开始正文流。
+  final String Function(String prompt)? reasoningBuilder;
+  @override
+  void Function(String reasoning)? onReasoning;
 
   MockSseClient({
     this.chunkDelay = const Duration(milliseconds: 60),
     this.onUsage,
     this.replyBuilder,
+    this.reasoningBuilder,
+    this.onReasoning,
   });
 
   @override
   Stream<String> streamChat(List<Map<String, String>> messages) async* {
     final prompt = messages.last['content'] ?? '';
+    final reasoning = reasoningBuilder?.call(prompt);
+    if (reasoning != null && reasoning.isNotEmpty) {
+      onReasoning?.call(reasoning);
+    }
     final reply = replyBuilder?.call(prompt) ?? _mockReply(prompt);
     final chunks = _splitChunks(reply, 2);
     for (final chunk in chunks) {

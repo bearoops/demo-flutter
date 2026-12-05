@@ -191,6 +191,64 @@ void main() {
     expect(find.text('（等待输入…）'), findsOneWidget);
   });
 
+  testWidgets('已保存消息的思考过程默认折叠，点开才显示正文之外的推理', (tester) async {
+    await tester.pumpWidget(
+      ui.MaterialApp(
+        home: ui.Scaffold(
+          body: ui.SizedBox(
+            height: 400,
+            child: MessageList(
+              messages: [
+                StoredMessage(
+                  role: 'assistant',
+                  content: '最终答案',
+                  reasoning: '先列提纲再计算',
+                  timestamp: DateTime.now(),
+                ),
+              ],
+              streamingText: '',
+              isStreaming: false,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('先列提纲再计算'), findsNothing, reason: '思考结束后默认折叠');
+    expect(find.textContaining('思考过程'), findsOneWidget);
+    expect(find.text('最终答案'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ui.ValueKey('thinking_toggle')));
+    await tester.pump();
+    expect(find.text('先列提纲再计算'), findsOneWidget);
+  });
+
+  testWidgets('流式思考在生成时展开，思考结束后自动折叠', (tester) async {
+    ui.Widget streaming(bool done) => ui.MaterialApp(
+      home: ui.Scaffold(
+        body: ui.SizedBox(
+          height: 400,
+          child: MessageList(
+            messages: const [],
+            streamingText: '正式回答',
+            isStreaming: true,
+            reasoningText: '正在推理的片段',
+            reasoningDone: done,
+          ),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(streaming(false));
+    expect(find.text('正在推理的片段'), findsOneWidget, reason: '思考中保持展开');
+    expect(find.textContaining('思考中'), findsOneWidget);
+
+    await tester.pumpWidget(streaming(true));
+    await tester.pump();
+    expect(find.text('正在推理的片段'), findsNothing, reason: '思考结束自动折叠');
+    expect(find.text('正式回答▍'), findsOneWidget);
+  });
+
   testWidgets('滚动到末尾能加载后面的消息', (tester) async {
     final controller = ui.ScrollController();
     await tester.pumpWidget(
